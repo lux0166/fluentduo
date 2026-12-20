@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { testApp } from '../helpers/test-app';
 import { placementClass } from '../helpers/placement-class';
-import { LiveOpenAiCompatibleAdapter } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import {
+  AiProviderException,
+  LiveOpenAiCompatibleAdapter,
+} from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { PlacementJobsService } from '../../apps/api/src/modules/first-conversation/placement-jobs.service';
 import { FirstConversationAssessmentService } from '../../apps/api/src/modules/first-conversation/assessment.service';
 
@@ -129,6 +132,44 @@ test('live writing requires opt-in and consent, isolates drafts, and keeps objec
   assert.deepEqual(after.writing_drafts, before.writing_drafts);
   assert.equal(await run(), false);
 });
+test('live writing keeps the rubric but omits suggestions that change purpose, time or negation', async (t) => {
+  const { run, enable, answer, consent, read } = await setup(t);
+  enable();
+  await consent();
+  const corrections = [
+    ['because I need', 'so that I need'],
+    ['to Friday', 'to Monday'],
+    ['please move', 'please do not move'],
+    ['Hello team', 'Hello, team'],
+  ].map(([original, improved]) => ({
+    task_id: 'task1',
+    original,
+    improved,
+    reason_vi: 'Sửa cách diễn đạt.',
+  }));
+  t.mock.method(LiveOpenAiCompatibleAdapter.prototype, 'generateStructuredJson', async () => ({
+    model: 'writer',
+    parsedContent: { ...answer, corrections },
+  }));
+  await run();
+  assert.deepEqual((await read()).ai_evaluation?.writing.corrections, [corrections[3]]);
+});
+
+test('a live provider timeout is retryable without publishing a writing score', async (t) => {
+  const { ctx, run, consent, enable, f, read } = await setup(t);
+  enable();
+  await consent();
+  t.mock.method(LiveOpenAiCompatibleAdapter.prototype, 'generateStructuredJson', async () => {
+    throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'sensitive provider text', true);
+  });
+  await run();
+  const result = await ctx.fixtures.query(
+    "SELECT state,last_error_code FROM placement_jobs WHERE attempt_id=$1 AND kind='grade_writing'",
+    [f.attempt()],
+  );
+  assert.deepEqual(result.rows, [{ state: 'retryable', last_error_code: 'TIMEOUT' }]);
+  assert.equal((await read()).ai_evaluation?.writing.status, 'pending_ai_retry');
+});
 test('no obsolete live result after revocation, wrong model, invalid criteria or invented corrections', async (t) => {
   const { ctx, run, enable, answer, consent, read, f } = await setup(t, 'short private draft');
   enable();
@@ -170,6 +211,17 @@ test('no obsolete live result after revocation, wrong model, invalid criteria or
     );
     assert.equal(await run(), true);
     assert.equal((await read()).ai_evaluation?.writing.status, 'pending_ai_retry');
+    if (trial === 0) {
+      const job = (
+        await ctx.fixtures.query(
+          "SELECT state,tries,last_error_code,EXTRACT(EPOCH FROM run_after-now()) AS remaining FROM placement_jobs WHERE attempt_id=$1 AND kind='grade_writing'",
+          [f.attempt()],
+        )
+      ).rows[0];
+      assert.equal(job?.last_error_code, 'INVALID_RESULT');
+      assert.equal(job?.state, 'retryable');
+      assert.ok(Number(job?.remaining) > 0 && Number(job?.remaining) <= 10);
+    }
   }
   assert.equal(calls.length, 4);
   assert.ok(calls.every((input) => !input.includes('short private draft')));

@@ -12,8 +12,12 @@ import type { AiExamSnapshotV2 } from '../../apps/api/src/modules/first-conversa
 import { assessmentOutput } from '../../apps/api/src/modules/first-conversation/assessment.schemas';
 import { FirstConversationService } from '../../apps/api/src/modules/first-conversation/first-conversation.service';
 import { workplacePilotForm } from '../../apps/api/src/modules/first-conversation/bank/approved-placement-v2';
-import { readBank } from '../../apps/api/src/modules/first-conversation/placement-start.policy';
+import {
+  readBank,
+  resolveExam,
+} from '../../apps/api/src/modules/first-conversation/placement-start.policy';
 import { testApp } from '../helpers/test-app';
+import { placementClass } from '../helpers/placement-class';
 
 const route = '/api/v1/student/first-conversation/assessment';
 const start = { action: 'start', mode: 'ai_unique' };
@@ -47,6 +51,50 @@ async function setup(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   };
   return { ctx, student, patch, read, generator: ctx.app.get(AiPlacementGeneratorService) };
 }
+
+test('enrolled pilot can open onboarding once without replacing a direct verification', async (t) => {
+  const { ctx } = await setup(t);
+  const onboarding = ctx.app.get(FirstConversationService);
+  const f = await placementClass(ctx, false);
+  assert.equal((await onboarding.get(f.student)).available, false);
+  ctx.config.env.PLACEMENT_STUDENT_IDS.push(f.student.id);
+  ctx.config.env.PLACEMENT_PILOT_ENABLED = false;
+  assert.equal((await onboarding.get(f.student)).available, false);
+  ctx.config.env.PLACEMENT_PILOT_ENABLED = true;
+  const [one, two] = await Promise.all([onboarding.get(f.student), onboarding.get(f.student)]);
+  assert.ok(one.available);
+  assert.equal(one.assessment_mode, 'ai_unique');
+  assert.deepEqual(one, two);
+  const direct = await placementClass(ctx, false);
+  ctx.config.env.PLACEMENT_STUDENT_IDS.push(direct.student.id);
+  await ctx.fixtures.query(
+    "INSERT INTO placement_attempts(student_id,source) VALUES($1,'direct')",
+    [direct.student.id],
+  );
+  assert.equal((await onboarding.get(direct.student)).available, false);
+});
+
+test('a Vietnamese writing prompt with a glued foreign fragment uses the approved pilot bank', async (t) => {
+  const { ctx, patch, read, generator } = await setup(t);
+  const bank = await readBank(ctx.config.env);
+  assert.ok(bank);
+  const exam = structuredClone(bank.snapshot);
+  exam.provenance = 'ai_live';
+  const writing = exam.writing_tasks[0];
+  assert.ok(writing);
+  writing.scenario_context_vi = 'Bạn cần giải thích về chi phí bảo trì hồ bơiriendly môi trường.';
+  t.mock.method(generator, 'generateUniqueExam', async () => exam);
+  assert.equal(await patch(start), 204);
+  const saved = await read();
+  assert.equal(saved.exam_source, 'bank');
+  assert.doesNotMatch(JSON.stringify(saved.ai_exam), /bơiriendly/);
+  writing.scenario_context_vi = 'Bạn sẽ xác nhận lịch trình và địa điểm đã thay đổi.';
+  writing.instruction_vi = 'Viết tin thobaọ ngắn, rõ ràng, lịch sự.';
+  const choose = () => resolveExam({ generate: async () => exam, bank: async () => bank });
+  assert.equal((await choose()).source, 'bank');
+  writing.instruction_vi = 'Viết tin nhắn ngắn, rõ ràng, lịch sự. Hãy xác nhận thay đổi lịch họp.';
+  assert.equal((await choose()).source, 'ai');
+});
 
 test('providerUnavailable, resumeSameForm, keysStayPrivate and submissionSurvivesOutage over HTTP', async (t) => {
   const { ctx, student, patch, read, generator } = await setup(t);

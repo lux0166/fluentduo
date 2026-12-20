@@ -69,13 +69,37 @@ export async function readBank(
   return parsed.ok ? { source: 'bank', snapshot: parsed.data, form_version } : null;
 }
 
+// Vietnamese syllables have one contiguous vowel group. Restrict this check
+// to marked tokens so ordinary English names and technical terms pass through.
+function brokenVietnamese(line: string) {
+  if (line.includes('\uFFFD')) return true;
+  const words = line.normalize('NFC').match(/\p{L}+/gu) ?? [];
+  return words.some((token) => {
+    if (!/[àáâãèéêìíòóôõùúýăĩũơưạ-ỹ]/iu.test(token)) return false;
+    const plain = token.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    return /[aeiouy][^aeiouy]+[aeiouy]|[aeiouy][^aeiouy]{3,}$/.test(plain);
+  });
+}
+
+function hasBrokenInstructions(snapshot: AiExamSnapshotV2) {
+  return snapshot.writing_tasks.some((task) =>
+    [task.title_vi, task.scenario_context_vi, task.instruction_vi, ...task.rubric_focus].some(
+      brokenVietnamese,
+    ),
+  );
+}
+
 export async function resolveExam(context: {
   generate: () => Promise<AiExamSnapshotV2>;
   bank: () => Promise<ResolvedExam | null>;
 }): Promise<ResolvedExam> {
   try {
     const generated = aiExamSnapshotV2Schema.safeParse(await context.generate());
-    if (generated.success && generated.data.provenance !== 'bank') {
+    if (
+      generated.success &&
+      generated.data.provenance !== 'bank' &&
+      !hasBrokenInstructions(generated.data)
+    ) {
       return { snapshot: generated.data, source: 'ai', form_version: generated.data.version };
     }
   } catch (error) {

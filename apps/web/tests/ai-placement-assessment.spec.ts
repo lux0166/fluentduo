@@ -1325,6 +1325,31 @@ test('Legacy ai-placement-v1 (10-question) snapshot renders backward-compatibly 
   await expectNoOverflowAtViewports(page, [1440, 390, 320]);
 });
 
+test('pilot links opened before a profile is complete return to onboarding', async ({ page }) => {
+  test.skip(process.env.PLACEMENT_TEST_BUILD !== 'true', 'Pilot build only');
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(7);
+    if (path === '/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/student/first-conversation/assessment')
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    if (path === '/student/first-conversation')
+      return route.fulfill({
+        json: {
+          available: true,
+          step: 'goal',
+          answers: {},
+          version: 1,
+          assessment_enabled: true,
+          assessment_mode: 'ai_unique',
+        },
+      });
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto('/student/bat-dau/danh-gia');
+  await expect(page).toHaveURL(/\/student\/bat-dau$/);
+  await expect(page.getByRole('radio', { name: 'Công việc' })).toBeVisible();
+});
+
 test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot attempts', async ({
   page,
 }) => {
@@ -1420,6 +1445,15 @@ test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot a
   }
   grading = 'retryable';
   await expect(retry).toBeVisible({ timeout: 9000 });
+  // A queued retry can complete while the learner stays on the results page.
+  grading = 'scored';
+  await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100', {
+    timeout: 9000,
+  });
+  expect(actions).not.toContain('retry_ai_grading');
+  grading = 'retryable';
+  await page.reload();
+  await expect(retry).toBeVisible();
   await retry.click();
   await expect(retry).toHaveCount(0);
   expect(actions.filter((a) => a === 'retry_ai_grading')).toHaveLength(1);

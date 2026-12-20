@@ -712,6 +712,16 @@ test('Sprint 3 E2E: Non-blocking async PCE Stage 3 & Stage 4 triggers (M-P2-03) 
   );
   assert.equal(compRes.status, 200, JSON.stringify(compRes.body));
 
+  // Completion with a summary also queues Stage 4. Exercise both writes separately.
+  await asyncTrigger.drain();
+  const completionJobs = await ctx.fixtures.query<{ id: string; status: string }>(
+    "SELECT id,status FROM pce_generation_jobs WHERE lesson_id=$1 AND stage='stage_4_remedial'",
+    [lessonId],
+  );
+  assert.equal(completionJobs.rows.length, 1);
+  const completionJob = completionJobs.rows[0];
+  assert.ok(completionJob);
+  assert.equal(completionJob.status, 'ready');
   const notesStart = performance.now();
   const notesRes = await f.m.request('PUT', `/api/v1/lessons/${lessonId}/notes`, {
     summary: 'Student handled meeting agenda well, needs past tense verb review',
@@ -735,8 +745,8 @@ test('Sprint 3 E2E: Non-blocking async PCE Stage 3 & Stage 4 triggers (M-P2-03) 
 
   const stage4Jobs = await ctx.fixtures.query<{ stage: string; status: string }>(
     `SELECT stage, status FROM pce_generation_jobs
-     WHERE lesson_id = $1 AND stage = 'stage_4_remedial'`,
-    [lessonId],
+     WHERE lesson_id = $1 AND stage = 'stage_4_remedial' AND id <> $2`,
+    [lessonId, completionJob.id],
   );
   assert.equal(stage4Jobs.rows.length, 1);
   assert.equal(stage4Jobs.rows[0]?.status, 'ready');

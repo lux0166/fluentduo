@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireRole } from '../../shared/authorization/actor';
+import { admitsPlacement } from './placement-start.policy';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import type { SqlClient, Transaction } from '../../shared/database/database';
@@ -313,9 +314,15 @@ export class FirstConversationService {
        JOIN user_roles r ON r.user_id = u.id AND r.role = 'student'
        WHERE u.id = $1
          AND u.status = 'active'
-         AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = u.id)
+         AND (
+           NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = u.id)
+           OR ($2::boolean
+               AND (SELECT count(*) FROM enrollments e WHERE e.student_id = u.id AND e.status='active') = 1
+               AND NOT EXISTS (SELECT 1 FROM placement_attempts p WHERE p.student_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM first_conversation_assessments a WHERE a.student_id = u.id))
+         )
        LIMIT 1`,
-      [studentId],
+      [studentId, this.assessments.enabled() && admitsPlacement(this.config.env, studentId)],
     );
     if (!eligible.rows[0]) return undefined;
     const defaultMode: OnboardingAssessmentMode =

@@ -5,6 +5,7 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { AiProviderException } from '../ai/infrastructure/ai-provider';
 import { PlacementRatersService } from './placement-raters.service';
 import { gradePlacementWriting, writingChannel } from './placement-writing';
 import { AppConfig } from '../../shared/config/app-config';
@@ -218,9 +219,9 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     const result = await sql.query(
       `UPDATE placement_jobs SET
  state=CASE WHEN tries>=4 OR $6='STALE' THEN 'failed' ELSE 'retryable' END,
- run_after=clock_timestamp()+${retryDelay},
+ run_after=clock_timestamp()+CASE WHEN $7::boolean AND tries=1 THEN interval '5 seconds' ELSE ${retryDelay} END,
  lease_until=NULL,lease_token=NULL,last_error_code=$6 WHERE ${leaseIdentity}`,
-      [...key(job), code],
+      [...key(job), code, Boolean(job.consent) && code === 'INVALID_RESULT'],
     );
     return result.rowCount === 1;
   }
@@ -270,7 +271,15 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
         await this.finishJob(job, result);
       }
     } catch (error) {
-      if (this.enabled())
+      if (this.enabled() && job.consent && error instanceof AiProviderException) {
+        const code =
+          error.code === 'AI_PROVIDER_TIMEOUT'
+            ? 'TIMEOUT'
+            : error.code === 'AI_INVALID_OUTPUT'
+              ? 'INVALID_RESULT'
+              : 'PROVIDER_UNAVAILABLE';
+        await this.fail(this.db, job, code);
+      } else if (this.enabled())
         await this.fail(
           this.db,
           job,

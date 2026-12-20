@@ -42,6 +42,7 @@ import {
   type QuickCheckView,
 } from './first-conversation-data';
 import {
+  placementUiEnabled,
   extractFrameworkRoadmap,
   extractRoadmapAiProfileSummary,
   generateStudentPceRoadmap,
@@ -781,7 +782,12 @@ export function QuickCheckPage({
       try {
         return await loadQuickCheck(signal);
       } catch (error) {
-        if (error instanceof ApiError && error.code === 'INVALID_STATE') return null;
+        if (
+          error instanceof ApiError &&
+          (error.code === 'INVALID_STATE' ||
+            (placementUiEnabled && error.status === 404 && error.code === 'NOT_FOUND'))
+        )
+          return null;
         throw error;
       }
     },
@@ -861,7 +867,10 @@ export function QuickCheckPage({
     if (ready) title.current?.focus();
   }, [ready, phase]);
   const waitingForWriting =
-    !!view?.attempt_id && (view.grading_state === 'pending' || view.grading_state === 'running');
+    !!view?.attempt_id &&
+    (view.grading_state === 'pending' ||
+      view.grading_state === 'running' ||
+      view.grading_state === 'retryable');
   useAssessmentPolling(
     pending || waitingForWriting,
     refreshing || action.busy,

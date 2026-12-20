@@ -28,11 +28,19 @@ export function useAssessmentPolling(
     function schedule() {
       window.clearTimeout(timer);
       if (document.visibilityState === 'visible' && (!attempt || budget.current.remaining > 0))
-        timer = window.setTimeout(() => {
-          if (document.visibilityState !== 'visible') return;
-          if (attempt) budget.current.remaining--;
-          reload();
-        }, 2_500);
+        // Keep the 12-read cap, spreading later reads across the worker's first retry.
+        timer = window.setTimeout(
+          () => {
+            if (document.visibilityState !== 'visible') return;
+            if (attempt) budget.current.remaining--;
+            reload();
+          },
+          !attempt || budget.current.remaining > 8
+            ? 2_500
+            : budget.current.remaining > 4
+              ? 10_000
+              : 20_000,
+        );
     }
     schedule();
     document.addEventListener('visibilitychange', schedule);

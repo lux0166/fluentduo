@@ -34,6 +34,24 @@ export function writingChannel(e: AppConfig['env']) {
     return null;
   return { url: e.AI_API_URL, key: e.AI_API_KEY, model: e.PLACEMENT_WRITING_MODEL ?? e.AI_MODEL };
 }
+// Only publish punctuation, casing or simple inflection edits. Broader rewrites
+// can change dates, negation, obligations or the author's intended meaning.
+function isLocalEdit(original: string, improved: string) {
+  const tokens = (text: string) =>
+    text.toLowerCase().match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*|[^\s.,!?]/gu) ?? [];
+  const before = tokens(original);
+  const after = tokens(improved);
+  if (!before.length || before.length !== after.length) return false;
+  return before.every((word, i) => {
+    const other = after[i];
+    if (word === other) return true;
+    if (!other || !/^[a-z]{3,}$/.test(word) || !/^[a-z]{3,}$/.test(other)) return false;
+    return ['s', 'es', 'ed', 'ing'].some(
+      (suffix) => word + suffix === other || other + suffix === word,
+    );
+  });
+}
+
 export async function gradePlacementWriting(
   input: WritingInput,
   channel: NonNullable<ReturnType<typeof writingChannel>>,
@@ -72,7 +90,7 @@ export async function gradePlacementWriting(
       'Task achievement measures prompt coverage and register. Coherence measures organization and connections. Lexical resource measures precise varied wording. Grammar accuracy measures control and range.',
       '0 = no relevant evidence, 25 = isolated fragments, 50 = comprehensible with gaps, 75 = effective with minor errors, 100 = precise throughout. Judge each criterion separately.',
       'Give actionable Vietnamese feedback. Include up to two corrections per task, each original must be a verbatim substring of that draft. Omit uncertain corrections. Do not reconstruct redacted details.',
-      'Correct only demonstrable language errors. Use the smallest edit that preserves meaning, stance, modality and cause versus purpose. If the original is already correct, leave it alone. An empty corrections list is valid.',
+      'Correct only demonstrable language errors. Use the smallest edit that preserves meaning, stance, modality and cause versus purpose. If the original is already correct, leave it alone. Prefer simple inflection fixes (e.g. a missing third-person -s) or punctuation. An empty corrections list is valid.',
     ].join('\n'),
     user: JSON.stringify({ tasks }),
     schemaName: 'placement_writing_v1',
@@ -100,6 +118,7 @@ export async function gradePlacementWriting(
           (c) =>
             c.task_id === id &&
             c.original !== c.improved &&
+            isLocalEdit(c.original, c.improved) &&
             !(/[.!?]$/.test(c.original) && /[,;:]$/.test(c.improved)) &&
             input.writing_drafts[id].includes(c.original),
         );
