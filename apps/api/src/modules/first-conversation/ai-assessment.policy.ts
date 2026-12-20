@@ -1735,7 +1735,10 @@ function evaluateSingleTaskV2(params: {
   taskId: AiWritingTaskId;
   taskMeta: AiWritingTaskItem;
   draft: string;
-  rawEval: RawAiWritingTaskGrading | null;
+  rawEval:
+    | (Pick<RawAiWritingTaskGrading, 'criteria' | 'feedback_vi'> &
+        Partial<Pick<RawAiWritingTaskGrading, 'cefr'>>)
+    | null;
 }): AiWritingTaskEvaluation {
   const trimmed = params.draft.trim();
   const wordCount = countEnglishWords(trimmed);
@@ -1798,7 +1801,7 @@ function evaluateSingleTaskV2(params: {
     status: 'scored',
     word_count: wordCount,
     score: boundedScore,
-    cefr: params.rawEval.cefr,
+    cefr: params.rawEval.cefr ?? scoreToWritingCefr(boundedScore),
     criteria: {
       task_achievement: {
         score: tScore,
@@ -1848,17 +1851,14 @@ function combineCriteriaWeighted(
   };
 }
 
-export function buildAiEvaluationFromGradingV2(params: {
+export function buildWritingV2(params: {
   snapshot: AiExamSnapshotV2;
-  objective: AiObjectiveScoringSummary;
   writingDrafts: { task1: string; task2: string };
-  elapsedSeconds: number;
-  gradedAt: string;
-  provider: string;
-  model: string;
-  provenance: 'ai_live' | 'fixture';
-  rawGrading: RawAiGradingOutputV2;
-}): AiEvaluationResult {
+  rawGrading: Pick<RawAiGradingOutputV2, 'corrections' | 'overall_writing_feedback_vi'> & {
+    task1_evaluation: Parameters<typeof evaluateSingleTaskV2>[0]['rawEval'];
+    task2_evaluation: Parameters<typeof evaluateSingleTaskV2>[0]['rawEval'];
+  };
+}) {
   const task1Meta = params.snapshot.writing_tasks[0];
   const task2Meta = params.snapshot.writing_tasks[1];
   if (!task1Meta || !task2Meta) {
@@ -1949,6 +1949,21 @@ export function buildAiEvaluationFromGradingV2(params: {
     feedback_vi: writingFeedback.slice(0, 800),
   };
 
+  return { writing, scoredWordCount };
+}
+
+export function buildAiEvaluationFromGradingV2(params: {
+  snapshot: AiExamSnapshotV2;
+  objective: AiObjectiveScoringSummary;
+  writingDrafts: { task1: string; task2: string };
+  elapsedSeconds: number;
+  gradedAt: string;
+  provider: string;
+  model: string;
+  provenance: 'ai_live' | 'fixture';
+  rawGrading: RawAiGradingOutputV2;
+}): AiEvaluationResult {
+  const { writing, scoredWordCount } = buildWritingV2(params);
   const indicativeBand = calibrateAiPlacementCefr(
     params.objective.objective_band,
     writing.score,

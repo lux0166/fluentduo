@@ -6,7 +6,11 @@ import { expectedAnswersForAiExam } from '../../apps/api/src/modules/first-conve
 import type { AiExamSnapshotV2 } from '../../apps/api/src/modules/first-conversation/ai-assessment.types';
 import { CurriculumPlannerService } from '../../apps/api/src/modules/pce/application/curriculum-planner.service';
 import { PceApprovalService } from '../../apps/api/src/modules/pce/application/pce-approval.service';
-export async function placementClass(ctx: Awaited<ReturnType<typeof testApp>>, online = true) {
+export async function placementClass(
+  ctx: Awaited<ReturnType<typeof testApp>>,
+  online = true,
+  writing = { task1: '', task2: '' },
+) {
   const student = await ctx.actor('student'),
     teacher = await ctx.actor('teacher');
   if (online) ctx.config.env.PLACEMENT_STUDENT_IDS.push(student.id);
@@ -55,7 +59,7 @@ export async function placementClass(ctx: Awaited<ReturnType<typeof testApp>>, o
         action: 'submit_ai_assessment',
         version: initial.session.version,
         responses: expectedAnswersForAiExam(snapshot, student.id),
-        writing_drafts: { task1: '', task2: '' },
+        writing_drafts: writing,
       },
       randomUUID(),
     );

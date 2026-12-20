@@ -10,7 +10,7 @@ import { workerEnabled } from './placement-queue';
 import { combineRatings, type PlacementRating } from './placement-prediction.policy';
 
 const rubric = 'office-schedule-v1';
-const promptVersion = 'blind-office-v1';
+const promptVersion = 'blind-office-v3';
 type Skill = 'reading' | 'speaking';
 type Phase = 'before' | 'after';
 const output = z.strictObject({
@@ -30,6 +30,7 @@ type Snapshot = {
   inputRev: number;
   hash: string;
   payload: string;
+  describe: (ids: string[]) => string;
   ids: string[];
   enrollment: string;
 };
@@ -125,9 +126,10 @@ export class PlacementRatersService {
       )
     ).rows[0];
     const quiz = skill === 'reading' && sub ? readingEvidence(sub.objective_result).fields : [];
+    let independent = null;
     let inputRev = p.revision;
     let enrollment: string | undefined;
-    const fields: { id: string; correct: boolean; answered: boolean; section: string }[] = [
+    const fields: { id: string; correct: boolean; answered: boolean | null; section: string }[] = [
       ...quiz,
     ];
     if (phase === 'before') {
@@ -166,10 +168,18 @@ export class PlacementRatersService {
       if (other?.completed == null || other.correct == null) return null;
       if (!row || row.completed === null || row.correct === null) return null;
       enrollment = row.enrollment_id;
+      independent = {
+        required: ['day', 'time'],
+        required_correct: 2 - row.missed.length,
+        correct: row.correct,
+        total: row.total,
+        completed: row.completed,
+      };
       for (const name of ['day', 'time'])
         fields.push({
           id: skill + '-' + name,
-          answered: true,
+          // A miss can be an omission or a wrong value. No transcript is available.
+          answered: row.missed.includes(name) ? null : true,
           correct: !row.missed.includes(name),
           section: 'independent',
         });
@@ -182,19 +192,55 @@ export class PlacementRatersService {
       [enrollment, p.student_id],
     );
     if (!consent.rowCount) return null;
-    const payload = JSON.stringify({
+    const evidence = {
       goal: 'Confirm the changed meeting day and time without help',
       skill,
       phase,
       rubric,
+      quiz: quiz.length
+        ? {
+            total: quiz.length,
+            answered: quiz.filter((q) => q.answered).length,
+            correct: quiz.filter((q) => q.correct).length,
+          }
+        : null,
+      independent,
       fields,
       next_task_id: task(skill),
-    });
+    };
+    const payload = JSON.stringify(evidence);
     const hash = createHash('sha256')
       .update(JSON.stringify([id, inputRev, phase, skill, rubric, promptVersion, payload]))
       .digest('hex');
     return {
       payload,
+      // The model predicts transfer. Only the verified snapshot can report past facts.
+      describe(ids) {
+        const facts: string[] = [];
+        if (evidence.independent) {
+          const { correct, total } = evidence.independent;
+          const mark = (key: string) =>
+            fields.find((f) => f.id === skill + '-' + key)?.correct ? 'đúng' : 'chưa đúng';
+          facts.push(
+            `Tự làm đúng ${correct}/${total} chi tiết, ngày ${mark('day')}, giờ ${mark('time')}.`,
+          );
+        }
+        if (evidence.quiz) {
+          const cited = quiz.filter((q) => ids.includes(q.id));
+          facts.push(`Trắc nghiệm Đọc đúng ${evidence.quiz.correct}/${evidence.quiz.total} câu.`);
+          if (cited.length) {
+            facts.push(
+              `Trong ${cited.length} câu AI viện dẫn, có ${cited.filter((q) => q.correct).length} câu đúng.`,
+            );
+          }
+        }
+        facts.push(
+          phase === 'before'
+            ? 'Chưa quan sát học viên tự làm.'
+            : 'Dự đoán dành cho một lịch họp mới.',
+        );
+        return facts.join(' ');
+      },
       hash,
       inputRev,
       ids: fields.map((f) => f.id),
@@ -232,8 +278,13 @@ export class PlacementRatersService {
           if (latest?.hash !== snapshot.hash || latest.enrollment !== snapshot.enrollment)
             throw new Error('stale');
           const response = await adapter.generateStructuredJson({
-            system:
-              'Predict unaided success on a new workplace scheduling task from listed findings only. Both day and time are required. Abstain with insufficient if needed. Use only supplied evidence IDs and skill, return next_task_id unchanged, explain briefly in Vietnamese. Never infer CEFR.',
+            system: [
+              'Predict success without help on a DIFFERENT workplace schedule change, using only the supplied evidence for the requested skill. Do not certify proficiency or infer CEFR.',
+              'Success requires BOTH day and time. Room and preparation are optional. An independent observation records the teacher checking each required fact against a hidden answer key. correct=true means demonstrated. A miss may be wrong or omitted. No raw answers are needed.',
+              'For speaking, judge only accurate delivery of facts understood by a listener. Do not assess pronunciation or fluency. For reading, quiz fields are indirect recognition evidence and may involve help. Never infer speaking from a quiz.',
+              'Prioritize independent performance over quiz totals. A complete required pair supports pass. A missed required fact supports fail. Weigh uncertainty on a NEW task. Use insufficient if evidence is missing, indirect only without adequate support, or inconclusive.',
+              'Cite evidence_ids from fields only. For independent observations cite both required facts. Explain the prediction briefly in Vietnamese using specific facts and limitations. Keep skill and next_task_id unchanged. Set priority to that skill if practice is needed, otherwise null.',
+            ].join('\n'),
             user: snapshot.payload,
             schemaName: 'placement_rating',
             jsonSchema: structuredClone(schema),
@@ -247,6 +298,8 @@ export class PlacementRatersService {
             (result.priority !== null && result.priority !== skill) ||
             result.next_task_id !== task(skill) ||
             result.evidence_ids.some((v) => !snapshot.ids.includes(v)) ||
+            (phase === 'after' &&
+              ['day', 'time'].some((name) => !result.evidence_ids.includes(skill + '-' + name))) ||
             new Set(result.evidence_ids).size !== result.evidence_ids.length
           )
             throw new Error('invalid rating');
@@ -275,7 +328,7 @@ export class PlacementRatersService {
                 snapshot.hash,
                 result.prediction,
                 result.priority,
-                result.reason_vi,
+                snapshot.describe(result.evidence_ids),
                 Math.max(0, Date.now() - started),
                 result.prediction === 'insufficient' ? 'insufficient' : 'scored',
                 result.evidence_ids,

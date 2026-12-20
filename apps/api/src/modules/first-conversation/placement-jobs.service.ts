@@ -6,6 +6,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { PlacementRatersService } from './placement-raters.service';
+import { gradePlacementWriting, writingChannel } from './placement-writing';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database, type SqlClient, type Transaction } from '../../shared/database/database';
 import { aiEvaluationResultSchema, type AiEvaluationResult } from './ai-assessment.types';
@@ -26,6 +27,7 @@ import { snapshotHash } from './placement-start.policy';
 
 type Kind = 'grade_writing' | 'rate_reading_before' | 'stage1_preview';
 interface Claimed extends WritingInput {
+  consent: string | null;
   attempt_id: string;
   student_id: string;
   kind: Kind;
@@ -45,6 +47,13 @@ type JobError =
   'INVALID_RESULT' | 'PROVIDER_UNAVAILABLE' | 'TIMEOUT' | 'PROCESSING_FAILED' | 'STALE';
 class StalePreview extends Error {}
 class DeadlineExceeded extends Error {}
+// An online attempt has no enrollment id. Decline ambiguous consent across courses.
+const writingConsent = `SELECT c.enrollment_id::text || ':' || c.version::text
+ FROM ai_consents c JOIN enrollments e ON e.id=c.enrollment_id
+ JOIN users u ON u.id=e.student_id
+ WHERE e.student_id=p.student_id AND c.student_id=e.student_id AND c.allowed
+ AND e.status='active' AND u.status='active' AND NOT EXISTS(
+ SELECT 1 FROM enrollments other WHERE other.student_id=e.student_id AND other.status='active' AND other.id<>e.id)`;
 const retryDelay = `CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END`;
 const leaseIdentity = `attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4
  AND state='running' AND lease_token=$5 AND lease_until>clock_timestamp()`;
@@ -151,6 +160,9 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
 
   async claimJob(kind: Kind, attemptId?: string): Promise<LeasedJob | null> {
     if (!this.enabled()) return null;
+    const env = this.config.env;
+    const live = kind === 'grade_writing' && env.AI_EXECUTION_MODE === 'live';
+    if (live && !writingChannel(env)) return null;
     const row = (
       await this.db.query<Claimed>(
         `
@@ -169,6 +181,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id AND a.student_id=p.student_id
  WHERE j.kind=$1 AND ($2::uuid IS NULL OR p.id=$2)
+ AND (NOT $3::boolean OR (p.student_id=ANY($4::uuid[]) AND EXISTS(${writingConsent})))
  AND p.state='submitted' AND ${eligibleEvidence('j.kind')}
  AND a.submitted_at IS NOT NULL AND a.ai_exam_snapshot=s.form_snapshot
  AND j.input_revision=CASE WHEN j.kind='stage1_preview' THEN a.evidence_revision ELSE s.input_revision END
@@ -184,11 +197,12 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  RETURNING j.*
  )
  SELECT j.*,p.student_id,p.revision,p.snapshot_hash,s.form_snapshot,s.objective_result,s.writing_drafts,
+ CASE WHEN $3::boolean THEN (${writingConsent}) END AS consent,
  (a.ai_evaluation->>'elapsed_seconds')::int AS elapsed_seconds
  FROM claimed j JOIN placement_attempts p ON p.id=j.attempt_id
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id`,
-        [kind, attemptId ?? null],
+        [kind, attemptId ?? null, live, live ? env.PLACEMENT_STUDENT_IDS : []],
       )
     ).rows[0];
     if (!row) return null;
@@ -231,6 +245,14 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
             },
           }),
         );
+      } else if (job.consent) {
+        const channel = writingChannel(this.config.env);
+        if (!channel || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id)) {
+          await this.fail(this.db, job, 'PROVIDER_UNAVAILABLE');
+        } else {
+          const result = await gradePlacementWriting(job, channel);
+          await this.finishJob(job, result);
+        }
       } else if (!this.config.env.AI_ENABLED || this.config.env.AI_EXECUTION_MODE !== 'fixture') {
         await this.fail(this.db, job, 'PROVIDER_UNAVAILABLE');
       } else {
@@ -272,6 +294,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  JOIN placement_attempts p ON p.id=a.active_attempt_id AND p.student_id=a.student_id
  JOIN placement_submissions s ON s.attempt_id=p.id
  WHERE p.id=$1 AND p.student_id=$2 AND p.state='submitted' AND (p.revision=$3 OR ($5='grade_writing' AND p.revision>$3)) AND ${eligibleEvidence('$5')}
+ AND ($7::text IS NULL OR $7=(${writingConsent} FOR SHARE OF e,c,u))
  AND p.snapshot_hash=$4 AND a.ai_exam_snapshot=s.form_snapshot
  AND CASE WHEN $5='stage1_preview' THEN a.evidence_revision ELSE s.input_revision END=$6
  AND ($5<>'grade_writing' OR a.ai_evaluation#>>'{writing,status}'='pending_ai_retry')
@@ -283,6 +306,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
           job.snapshot_hash,
           job.kind,
           job.input_revision,
+          job.consent,
         ],
       )
     ).rows[0];
@@ -316,16 +340,29 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
           if (this.enabled()) await this.fail(tx, job, 'STALE');
           return 'stale';
         }
-        if (!this.config.env.AI_ENABLED || this.config.env.AI_EXECUTION_MODE !== 'fixture') {
+        const env = this.config.env;
+        const writer = job.consent ? writingChannel(env) : null;
+        if (
+          !env.AI_ENABLED ||
+          (job.consent
+            ? !writer || !env.PLACEMENT_STUDENT_IDS.includes(job.student_id)
+            : env.AI_EXECUTION_MODE !== 'fixture')
+        ) {
           await this.fail(tx, job, 'PROVIDER_UNAVAILABLE');
           return 'stale';
         }
         if (job.kind === 'grade_writing') {
-          const parsed = aiEvaluationResultSchema.safeParse(result);
+          const parsed = aiEvaluationResultSchema.safeParse(
+            writer && result && typeof result === 'object' ? { ...current, ...result } : result,
+          );
           if (
             !parsed.success ||
             parsed.data.generation_id !== current.generation_id ||
-            parsed.data.provenance !== 'fixture' ||
+            (writer
+              ? parsed.data.provenance !== 'ai_live' ||
+                parsed.data.model !== writer.model ||
+                parsed.data.provider !== 'openai_compatible'
+              : parsed.data.provenance !== 'fixture') ||
             parsed.data.writing.status !== 'scored' ||
             parsed.data.writing.score === null ||
             !current.writing.tasks?.every((old) =>

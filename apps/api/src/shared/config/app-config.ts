@@ -264,6 +264,8 @@ const envSchema = z
     PLACEMENT_WORKER_ENABLED: booleanEnv('false'),
     PLACEMENT_EVIDENCE_ENABLED: booleanEnv('false'),
     PLACEMENT_RATERS_LIVE: booleanEnv('false'),
+    PLACEMENT_WRITING_LIVE: booleanEnv('false'),
+    PLACEMENT_WRITING_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     PLACEMENT_RATER_A_URL: emptyToUndefined(
       z.url().refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL required').optional(),
     ),

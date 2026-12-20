@@ -206,7 +206,9 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
           skill: input.skill,
           prediction: this.model === 'model-a' ? 'pass' : 'fail',
           priority: input.skill,
-          evidence_ids: [invalid && this.model === 'model-b' ? 'invented' : field.id],
+          evidence_ids: input.independent
+            ? ['reading-day', 'reading-time']
+            : [invalid && this.model === 'model-b' ? 'invented' : field.id],
           next_task_id:
             input.skill === 'reading' ? 'verify-office-reading' : 'verify-office-speaking',
           reason_vi: 'Dự đoán riêng của ' + this.model,
@@ -255,11 +257,16 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
     await raters.drain();
     assert.equal(mock.mock.callCount(), 2);
     assert.equal(calls[0]?.input, calls[1]?.input);
+    assert.ok(calls[0]);
+    const quiz = JSON.parse(calls[0].input);
+    assert.equal(quiz.quiz.answered, quiz.fields.length);
+    assert.equal(quiz.quiz.correct, quiz.fields.length);
+    assert.equal(quiz.independent, null);
     assert.notEqual(calls[0]?.model, calls[1]?.model);
     const ratings = async () =>
       (
         await ctx.db.query(
-          'SELECT phase,rater_slot,prediction FROM placement_ratings WHERE attempt_id=$1 ORDER BY phase,rater_slot',
+          'SELECT phase,rater_slot,prediction,reason_vi FROM placement_ratings WHERE attempt_id=$1 ORDER BY phase,rater_slot',
           [f.attempt()],
         )
       ).rows;
@@ -276,7 +283,28 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
     await f.observe('speaking', true);
     await raters.run(f.attempt(), 'after', 'reading');
     assert.equal(calls[3]?.input, calls[4]?.input);
+    assert.ok(calls[3]);
+    const observed = JSON.parse(calls[3].input);
+    assert.deepEqual(observed.independent, {
+      required: ['day', 'time'],
+      required_correct: 1,
+      correct: 1,
+      total: 4,
+      completed: false,
+    });
+    assert.equal(
+      observed.fields.find((item: { id: string }) => item.id === 'reading-time').correct,
+      false,
+    );
     assert.equal((await ratings()).length, 4);
+    for (const row of await ratings()) {
+      assert.doesNotMatch(row.reason_vi, /Dự đoán riêng|model-/);
+      assert.ok(row.reason_vi.includes(`Đọc đúng ${quiz.quiz.correct}/${quiz.quiz.total}`));
+      if (row.phase === 'after') {
+        assert.match(row.reason_vi, /Tự làm đúng 1\/4/);
+        assert.match(row.reason_vi, /ngày đúng, giờ chưa đúng/);
+      }
+    }
     for (const c of calls) {
       assert.ok(!c.input.includes(f.student.id) && !c.input.includes(f.attempt()));
       assert.doesNotMatch(
