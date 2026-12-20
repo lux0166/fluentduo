@@ -144162,6 +144162,10 @@
                               "type": "string",
                               "minLength": 2
                             },
+                            "material": {
+                              "type": "string",
+                              "minLength": 2
+                            },
                             "activity": {
                               "type": "string",
                               "minLength": 2
@@ -144345,7 +144349,9 @@
                                   "reading-v1",
                                   "reading-transfer-v1",
                                   "speaking-v1",
-                                  "speaking-transfer-v1"
+                                  "speaking-transfer-v1",
+                                  "reading-transfer-v2",
+                                  "speaking-transfer-v2"
                                 ]
                               },
                               "prompt": {
@@ -144446,7 +144452,9 @@
                                   "reading-v1",
                                   "reading-transfer-v1",
                                   "speaking-v1",
-                                  "speaking-transfer-v1"
+                                  "speaking-transfer-v1",
+                                  "reading-transfer-v2",
+                                  "speaking-transfer-v2"
                                 ]
                               },
                               "fields": {
@@ -144699,7 +144707,9 @@
                       "reading-v1",
                       "reading-transfer-v1",
                       "speaking-v1",
-                      "speaking-transfer-v1"
+                      "speaking-transfer-v1",
+                      "reading-transfer-v2",
+                      "speaking-transfer-v2"
                     ]
                   },
                   "fields": {

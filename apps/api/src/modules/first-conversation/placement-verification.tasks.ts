@@ -44,14 +44,35 @@ const forms = {
       preparation: ['invoice', 'the invoice'],
     },
   },
+  'reading-transfer-v2': {
+    prompt:
+      'If the supplier approves the samples by noon, meet on Thursday at 10:30 in Room E. Otherwise meet on Friday at 16:00 in Room F. Bring the order form in either case. It is now 13:00 and approval has not arrived.',
+    answers: {
+      day: ['Friday', 'Thứ Sáu'],
+      time: ['16:00', '4:00 PM'],
+      room: ['F', 'Room F'],
+      preparation: ['order form', 'the order form'],
+    },
+  },
+  'speaking-transfer-v2': {
+    prompt:
+      'Cancelled: Monday at 09:00 in Room G. New appointment: Tuesday at 15:45 in Room H. Bring the client brief. Tell your colleague the final arrangements and ask them to confirm.',
+    answers: {
+      day: ['Tuesday', 'Thứ Ba'],
+      time: ['15:45', '3:45 PM'],
+      room: ['H', 'Room H'],
+      preparation: ['client brief', 'the client brief'],
+    },
+  },
 };
 type Skill = ObservationInput['skill'];
 type Phase = ObservationInput['phase'];
-function version(skill: Skill, phase: Phase): keyof typeof forms {
+function version(skill: Skill, phase: Phase, challenge: boolean): keyof typeof forms {
+  if (phase === 'transfer' && challenge) return `${skill}-transfer-v2`;
   return phase === 'transfer' ? `${skill}-transfer-v1` : `${skill}-v1`;
 }
-export function evaluate(input: ObservationInput) {
-  if (input.task_version !== version(input.skill, input.phase))
+export function evaluate(input: ObservationInput, challenge = false) {
+  if (input.task_version !== version(input.skill, input.phase, challenge))
     throw new AppError(422, 'VALIDATION_FAILED');
   return scoreTask(
     { answers: forms[input.task_version].answers, required: ['day', 'time'] },
@@ -63,22 +84,22 @@ export function evaluate(input: ObservationInput) {
     !!input.technical_issue,
   );
 }
-export function requirements(profile: Profile, direct: boolean) {
-  const phases: Phase[] = direct ? ['independent', 'transfer'] : ['independent'];
+export function requirements(profile: Profile, requireTransfer: boolean) {
+  const phases: Phase[] = requireTransfer ? ['independent', 'transfer'] : ['independent'];
   return skills.flatMap((skill) =>
     phases
       .filter((phase) => profile[skill]?.[phase]?.completed == null)
       .map((phase) => ({ skill, phase })),
   );
 }
-export function tasksFor(profile: Profile) {
+export function tasksFor(profile: Profile, challenge = false) {
   return skills.flatMap((skill) => {
     const phases: Phase[] =
       profile[skill]?.independent?.completed == null ? ['independent'] : ['assisted', 'transfer'];
     return phases
       .filter((phase) => profile[skill]?.[phase]?.completed == null)
       .map((phase) => {
-        const task_version = version(skill, phase);
+        const task_version = version(skill, phase, challenge);
         const form = forms[task_version];
         return {
           skill,

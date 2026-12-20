@@ -3,14 +3,14 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database, type SqlClient } from '../../shared/database/database';
-import { LiveOpenAiCompatibleAdapter } from '../ai/infrastructure/ai-provider';
+import { AiProviderException, LiveOpenAiCompatibleAdapter } from '../ai/infrastructure/ai-provider';
 import type { AiObjectiveScoringSummary } from './ai-assessment.policy';
 import { readingEvidence, readingCondition, type Slot } from './placement-simulators';
 import { workerEnabled } from './placement-queue';
 import { combineRatings, type PlacementRating } from './placement-prediction.policy';
 
 const rubric = 'office-schedule-v1';
-const promptVersion = 'blind-office-v3';
+const promptVersion = 'blind-office-v4';
 type Skill = 'reading' | 'speaking';
 type Phase = 'before' | 'after';
 const output = z.strictObject({
@@ -21,7 +21,30 @@ const output = z.strictObject({
   next_task_id: z.enum(['verify-office-reading', 'verify-office-speaking']),
   reason_vi: z.string().trim().min(5).max(400),
 });
-const schema = z.toJSONSchema(output, { target: 'draft-7' });
+// Quiz references cannot substitute for either independently checked fact.
+function evidencePair(skill: Skill) {
+  return [skill + '-day', skill + '-time'] as const;
+}
+function ratingSchema(phase: Phase, skill: Skill) {
+  const contract =
+    phase === 'before'
+      ? output
+      : output.extend({
+          evidence_ids: z.array(z.enum(evidencePair(skill))).length(2),
+        });
+  return z.toJSONSchema(contract, { target: 'draft-7' });
+}
+class InvalidEvidence extends Error {}
+function failureCode(error: unknown) {
+  if (error instanceof InvalidEvidence) return 'RATING_EVIDENCE_INVALID';
+  if (error instanceof z.ZodError) return 'RATING_OUTPUT_INVALID';
+  if (error instanceof AiProviderException) {
+    if (error.code === 'AI_PROVIDER_TIMEOUT') return 'RATING_TIMEOUT';
+    if (error.code === 'AI_INVALID_OUTPUT') return 'RATING_OUTPUT_INVALID';
+    return 'RATING_PROVIDER_ERROR';
+  }
+  return 'RATING_UNAVAILABLE';
+}
 const task = (skill: Skill) => 'verify-office-' + skill;
 const kind = (phase: Phase, skill: Skill) => 'rate_' + skill + '_' + phase;
 const condition = (phase: Phase, skill: Skill) =>
@@ -283,11 +306,16 @@ export class PlacementRatersService {
               'Success requires BOTH day and time. Room and preparation are optional. An independent observation records the teacher checking each required fact against a hidden answer key. correct=true means demonstrated. A miss may be wrong or omitted. No raw answers are needed.',
               'For speaking, judge only accurate delivery of facts understood by a listener. Do not assess pronunciation or fluency. For reading, quiz fields are indirect recognition evidence and may involve help. Never infer speaking from a quiz.',
               'Prioritize independent performance over quiz totals. A complete required pair supports pass. A missed required fact supports fail. Weigh uncertainty on a NEW task. Use insufficient if evidence is missing, indirect only without adequate support, or inconclusive.',
-              'Cite evidence_ids from fields only. For independent observations cite both required facts. Explain the prediction briefly in Vietnamese using specific facts and limitations. Keep skill and next_task_id unchanged. Set priority to that skill if practice is needed, otherwise null.',
+              phase === 'after'
+                ? 'Cite exactly these two observed field IDs once each in evidence_ids: ' +
+                  JSON.stringify(evidencePair(skill)) +
+                  '. Use the independent day and time even when incorrect. Never replace either with quiz IDs. Quiz answers cannot override direct observations.'
+                : 'Cite only quiz field IDs. No direct observation is available. If the quiz alone cannot demonstrate independent performance, choose insufficient, not fail.',
+              'Keep skill and next_task_id unchanged. Set priority to that skill if practice is needed, otherwise null. Write one concise sentence in Vietnamese explaining the supporting facts or uncertainty.',
             ].join('\n'),
             user: snapshot.payload,
             schemaName: 'placement_rating',
-            jsonSchema: structuredClone(schema),
+            jsonSchema: ratingSchema(phase, skill),
             temperature: 0,
             maxTokens: 450,
           });
@@ -299,10 +327,11 @@ export class PlacementRatersService {
             result.next_task_id !== task(skill) ||
             result.evidence_ids.some((v) => !snapshot.ids.includes(v)) ||
             (phase === 'after' &&
-              ['day', 'time'].some((name) => !result.evidence_ids.includes(skill + '-' + name))) ||
+              (result.evidence_ids.length !== 2 ||
+                evidencePair(skill).some((id) => !result.evidence_ids.includes(id)))) ||
             new Set(result.evidence_ids).size !== result.evidence_ids.length
           )
-            throw new Error('invalid rating');
+            throw new InvalidEvidence();
           await this.db.transaction(async (tx) => {
             const now = await this.snapshot(tx, id, phase, skill, true);
             const stale = now?.hash !== snapshot.hash || now.enrollment !== snapshot.enrollment;
@@ -337,12 +366,12 @@ export class PlacementRatersService {
               ],
             );
           });
-        } catch {
+        } catch (error) {
           await this.db.query(
             `UPDATE placement_jobs SET state=CASE WHEN tries>=4 THEN 'failed' ELSE 'retryable' END,
- last_error_code='RATING_UNAVAILABLE',run_after=now()+CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END,lease_token=NULL,lease_until=NULL
+ last_error_code=$6,run_after=now()+CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END,lease_token=NULL,lease_until=NULL
  WHERE attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4 AND lease_token=$5 AND state='running'`,
-            token,
+            [...token, failureCode(error)],
           );
         }
       }),

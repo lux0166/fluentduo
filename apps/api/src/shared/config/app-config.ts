@@ -1,5 +1,16 @@
 import { z } from 'zod';
 
+const studentIds = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.uuid()));
+
 const booleanEnv = (fallback: 'true' | 'false') =>
   z
     .enum(['true', 'false'])
@@ -276,16 +287,8 @@ const envSchema = z
     ),
     PLACEMENT_RATER_B_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     PLACEMENT_RATER_B_KEY: emptyToUndefined(z.string().min(8).optional()),
-    PLACEMENT_STUDENT_IDS: z
-      .string()
-      .default('')
-      .transform((value) =>
-        value
-          .split(',')
-          .map((id) => id.trim())
-          .filter(Boolean),
-      )
-      .pipe(z.array(z.uuid())),
+    PLACEMENT_STUDENT_IDS: studentIds,
+    PLACEMENT_CHALLENGE_STUDENT_IDS: studentIds,
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
     SIGNUP_EMAIL_TRANSPORT: z.enum(['disabled', 'resend', 'local']).default('disabled'),
     SIGNUP_EMAIL_FROM: emptyToUndefined(z.email().max(254).optional()),

@@ -495,3 +495,48 @@ test('pilot disabled leaves verification inaccessible', async () => {
     ctx.config.env.PLACEMENT_PILOT_ENABLED = true;
   }
 });
+test('challenge is scoped to invited learners, requires unseen tasks and rejects substituted versions', async () => {
+  const f = await fixture();
+  const other = await fixture();
+  ctx.config.env.PLACEMENT_CHALLENGE_STUDENT_IDS = [f.student.id];
+  const read = ok(await f.post(observation(null, 0)));
+  const id = String(read.attempt_id);
+  const saved = ok(await f.post(observation(id, 1, 'speaking')));
+  assert.equal(saved.revision, 2);
+  const view = ok(await f.get());
+  const versions = (v: Record<string, unknown>) =>
+    (v.tasks as { phase: string; task_version: string }[])
+      .filter((x) => x.phase === 'transfer')
+      .map((x) => x.task_version);
+  assert.deepEqual(versions(view), ['reading-transfer-v2', 'speaking-transfer-v2']);
+  assert.equal((await f.post(observation(id, 2, 'reading', 'transfer'))).status, 422);
+  const submit = {
+    ...observation(id, 2, 'reading', 'transfer'),
+    task_version: 'reading-transfer-v2',
+    fields: { day: 'Thursday', time: '10:30' },
+  };
+  const wrong = ok(await f.post(submit));
+  assert.equal(objectBody(wrong.result).completed, false);
+  assert.equal((await f.decide(id, 3)).status, 409);
+  const right = ok(
+    await f.post({
+      ...observation(id, 3, 'speaking', 'transfer'),
+      task_version: 'speaking-transfer-v2',
+      fields: { day: 'this Tuesday', time: '15:45' },
+    }),
+  );
+  assert.equal(objectBody(right.result).completed, true);
+  ctx.config.env.PLACEMENT_CHALLENGE_STUDENT_IDS = [];
+  const correction = {
+    ...submit,
+    expected_revision: 4,
+    replaces_id: wrong.id,
+    fields: { day: 'Friday', time: '16:00' },
+  };
+  assert.equal((await f.post({ ...correction, task_version: 'reading-transfer-v1' })).status, 422);
+  assert.equal(objectBody(ok(await f.post(correction)).result).completed, true);
+  assert.equal(ok(await f.decide(id, 5)).status, 'confirmed');
+  ctx.config.env.PLACEMENT_CHALLENGE_STUDENT_IDS = [f.student.id];
+  ok(await other.post(observation(null, 0)));
+  assert.deepEqual(versions(ok(await other.get())), ['reading-transfer-v1']);
+});

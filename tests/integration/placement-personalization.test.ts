@@ -188,6 +188,7 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
 
   const raters = ctx.app.get(PlacementRatersService);
   const calls: { model: string; input: string }[] = [];
+  const requests: { jsonSchema: unknown }[] = [];
   let invalid = true,
     confirm = false;
   const mock = t.mock.method(
@@ -195,8 +196,9 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
     'generateStructuredJson',
     async function (
       this: InstanceType<typeof LiveOpenAiCompatibleAdapter>,
-      prompt: { user: string },
+      prompt: { user: string; jsonSchema: unknown },
     ) {
+      requests.push(prompt);
       calls.push({ model: this.model, input: prompt.user });
       const input = objectBody(JSON.parse(prompt.user));
       if (confirm && this.model === 'model-a') await f.confirm();
@@ -271,6 +273,15 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
         )
       ).rows;
     assert.equal((await ratings()).length, 1);
+    assert.equal(
+      (
+        await ctx.db.query(
+          "SELECT last_error_code FROM placement_jobs WHERE attempt_id=$1 AND kind='rate_reading_before' AND rater_slot='B'",
+          [f.attempt()],
+        )
+      ).rows[0]?.last_error_code,
+      'RATING_EVIDENCE_INVALID',
+    );
     invalid = false;
     await ctx.fixtures.query('UPDATE placement_jobs SET run_after=now() WHERE attempt_id=$1', [
       f.attempt(),
@@ -296,6 +307,12 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
       observed.fields.find((item: { id: string }) => item.id === 'reading-time').correct,
       false,
     );
+    const evidence = objectBody(
+      objectBody(objectBody(requests[3]?.jsonSchema).properties).evidence_ids,
+    );
+    assert.deepEqual(objectBody(evidence.items).enum, ['reading-day', 'reading-time']);
+    assert.equal(evidence.minItems, 2);
+    assert.equal(evidence.maxItems, 2);
     assert.equal((await ratings()).length, 4);
     for (const row of await ratings()) {
       assert.doesNotMatch(row.reason_vi, /Dự đoán riêng|model-/);
@@ -350,4 +367,47 @@ test('direct pilot list gates the first publication while flags off preserve exi
     ctx.config.env.PLACEMENT_EVIDENCE_ENABLED = true;
     ctx.config.env.PLACEMENT_STUDENT_IDS = old;
   }
+});
+test('perfect online submission cannot bypass either challenge and conflicting transfer changes the lesson', async () => {
+  const f = await setup();
+  ctx.config.env.PLACEMENT_CHALLENGE_STUDENT_IDS = [f.student.id];
+  await f.observe('reading', true);
+  await f.observe('speaking', true);
+  const state = await f.view();
+  assert.equal((state.required as unknown[]).length, 2);
+  const tutor = await ctx.client(f.teacher);
+  const call = (op: string, body: unknown) =>
+    tutor.request('POST', '/api/v1/lessons/' + f.lesson + '/placement-' + op, body, {
+      'Idempotency-Key': randomUUID(),
+    });
+  const confirm = async () =>
+    call('decision', {
+      attempt_id: f.attempt(),
+      evidence_version: (await f.view()).revision,
+      action: 'confirm',
+      rationale: 'Reviewed both skills',
+    });
+  assert.equal((await confirm()).status, 409);
+  const record = async (skill: string, fields: Record<string, string>) => {
+    const response = await call('observations', {
+      attempt_id: f.attempt(),
+      expected_revision: (await f.view()).revision,
+      skill,
+      phase: 'transfer',
+      task_version: skill + '-transfer-v2',
+      fields,
+      support: [],
+    });
+    assert.equal(response.status, 200);
+  };
+  await record('reading', { day: 'Friday', time: '10:30' });
+  assert.equal((await confirm()).status, 409);
+  await record('speaking', { day: 'Tuesday', time: '15:45' });
+  const rec = objectBody((await f.view()).recommendation);
+  assert.equal(rec.task_id, 'recheck-reading');
+  assert.ok(rec.material);
+  assert.equal((await confirm()).status, 200);
+  const module = await f.draft();
+  const plan = objectBody((await f.moduleRow(module.module_id)).plan_json);
+  assert.ok((plan.core_tasks as string[]).includes(String(rec.material)));
 });

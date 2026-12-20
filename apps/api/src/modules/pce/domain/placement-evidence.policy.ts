@@ -56,6 +56,7 @@ export function canPublish(decision: DecisionRef | null, revision: number) {
 export const catalog = [
   {
     task_id: 'warm-up',
+    material: 'Một thư mời họp và phiếu ghi ngày, giờ của người nghe.',
     skill: 'reading',
     title: 'Khởi động với một lời mời họp',
     activity: 'Đọc một lời mời họp mẫu và chỉ ra ngày, giờ. Sau đó nhắn lại lịch cho đồng nghiệp.',
@@ -64,6 +65,7 @@ export const catalog = [
   },
   {
     task_id: 'read-changes',
+    material: 'Cặp email đổi lịch và bảng hai cột ghi lịch cũ, lịch mới.',
     skill: 'reading',
     title: 'Phân biệt lịch cũ và lịch mới',
     activity:
@@ -73,6 +75,7 @@ export const catalog = [
   },
   {
     task_id: 'recheck-speaking',
+    material: 'Thẻ lịch mới và phiếu trống để người nghe ghi lại lời nhắn.',
     skill: 'speaking',
     title: 'Kiểm tra lại lời nhắn đổi lịch',
     activity: 'Nói lại lịch từ thẻ mới. Người nghe ghi ngày và giờ, sau đó hai người đối chiếu.',
@@ -81,6 +84,7 @@ export const catalog = [
   },
   {
     task_id: 'confirm-aloud',
+    material: 'Thẻ đóng vai người gọi và người nghe kèm mẫu câu xác nhận.',
     skill: 'speaking',
     title: 'Luyện nói xác nhận lịch họp',
     activity:
@@ -90,6 +94,7 @@ export const catalog = [
   },
   {
     task_id: 'conditional-schedule',
+    material: 'Hai thẻ tình huống, một lịch chính và một lịch dự phòng nếu khách bận.',
     skill: 'speaking',
     title: 'Thương lượng lịch họp có điều kiện',
     activity:
@@ -99,6 +104,7 @@ export const catalog = [
   },
   {
     task_id: 'recheck-reading',
+    material: 'Chuỗi thông báo có một lịch bị hủy và một lịch thay thế.',
     skill: 'reading',
     title: 'Đối chiếu hai thông báo đổi lịch',
     activity: 'Đọc hai thông báo liên tiếp rồi chỉ ra ngày và giờ có hiệu lực cuối cùng.',
@@ -117,6 +123,7 @@ export const recommendationSchema = z.strictObject({
   ]),
   skill,
   title: z.string().min(2),
+  material: z.string().min(2).optional(),
   activity: z.string().min(2),
   hint: z.string().min(2),
   reason: z.string().min(2),
@@ -136,8 +143,8 @@ export async function proposeNextTask(
   const { reading: r, speaking: s } = profile;
   let taskId: Recommendation['task_id'];
   if (r.independent === null || s.independent === null) taskId = 'warm-up';
+  else if (r.transfer !== null && r.transfer !== r.independent) taskId = 'recheck-reading';
   else if (!r.independent) taskId = 'read-changes';
-  else if (r.transfer === false) taskId = 'recheck-reading';
   else if (s.status === 'needs_practice') taskId = 'confirm-aloud';
   else if (s.status === 'recheck') taskId = 'recheck-speaking';
   else taskId = 'conditional-schedule';
@@ -152,10 +159,15 @@ export async function proposeNextTask(
     teacher_reason:
       taskId === 'warm-up'
         ? 'Cần giáo viên quan sát hai kỹ năng.'
-        : item.skill === 'reading'
-          ? 'Ưu tiên giáo viên có chuyên môn Đọc hiểu thông báo công sở.'
-          : 'Ưu tiên giáo viên có chuyên môn Nói và xử lý tình huống công sở.',
-    success_criterion: 'Tự xác nhận đúng ngày và giờ với một lịch mới, không dùng gợi ý.',
+        : taskId === 'conditional-schedule'
+          ? 'Ưu tiên giáo viên hướng dẫn thương lượng lịch, đổi phương án và xác nhận lại bằng tiếng Anh.'
+          : item.skill === 'reading'
+            ? 'Ưu tiên giáo viên có chuyên môn Đọc hiểu thông báo công sở.'
+            : 'Ưu tiên giáo viên có chuyên môn Nói và xử lý tình huống công sở.',
+    success_criterion:
+      taskId === 'conditional-schedule'
+        ? 'Chọn lịch đúng theo điều kiện và tự xác nhận ngày, giờ với người nghe.'
+        : 'Tự xác nhận đúng ngày và giờ với một lịch mới, không dùng gợi ý.',
   });
 }
 
@@ -188,6 +200,10 @@ export function personalizeModule(draft: ModuleCurriculumDraft, rec: Recommendat
   lesson.title = rec.title;
   lesson.focus_skills = [rec.skill];
   lesson.learning_objectives = draft.learning_objectives;
-  lesson.core_tasks = [rec.activity, ...lesson.core_tasks.slice(0, 7)];
+  lesson.core_tasks = [
+    rec.activity,
+    ...(rec.material ? [rec.material] : []),
+    ...lesson.core_tasks,
+  ].slice(0, 8);
   lesson.wrap_up = rec.success_criterion;
 }

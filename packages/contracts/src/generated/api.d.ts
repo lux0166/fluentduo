@@ -43781,6 +43781,7 @@ export interface operations {
                             /** @enum {string} */
                             skill: "reading" | "speaking";
                             title: string;
+                            material?: string;
                             activity: string;
                             hint: string;
                             reason: string;
@@ -43819,7 +43820,7 @@ export interface operations {
                             /** @enum {string} */
                             phase: "independent" | "assisted" | "transfer";
                             /** @enum {string} */
-                            task_version: "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1";
+                            task_version: "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1" | "reading-transfer-v2" | "speaking-transfer-v2";
                             prompt: string;
                             instruction: string;
                             fields: string[];
@@ -43841,7 +43842,7 @@ export interface operations {
                             /** @enum {string} */
                             phase: "independent" | "assisted" | "transfer";
                             /** @enum {string} */
-                            task_version: "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1";
+                            task_version: "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1" | "reading-transfer-v2" | "speaking-transfer-v2";
                             fields: {
                                 day?: string;
                                 time?: string;
@@ -43903,7 +43904,7 @@ export interface operations {
                     /** @enum {string} */
                     phase: "independent" | "assisted" | "transfer";
                     /** @enum {string} */
-                    task_version: "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1";
+                    task_version: "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1" | "reading-transfer-v2" | "speaking-transfer-v2";
                     fields: {
                         day?: string;
                         time?: string;

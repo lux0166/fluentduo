@@ -11,6 +11,8 @@ const taskVersion = z.enum([
   'reading-transfer-v1',
   'speaking-v1',
   'speaking-transfer-v1',
+  'reading-transfer-v2',
+  'speaking-transfer-v2',
 ]);
 const fields = z.strictObject({
   day: text(60).optional(),

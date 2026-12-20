@@ -38,7 +38,13 @@ export function scoreTask(
     }
     if (technicalIssue) continue;
     const answer = Object.hasOwn(fields, name) ? fields[name] : undefined;
-    if (answer !== undefined && accepted.includes(normalizeField(answer))) {
+    // Only an explicit weekday is unambiguous on a card without a reference date.
+    const normalized = answer === undefined ? '' : normalizeField(answer);
+    const weekday =
+      name === 'day'
+        ? /^this ((?:mon|tues|wednes|thurs|fri|satur|sun)day)$/.exec(normalized)?.[1]
+        : undefined;
+    if (accepted.includes(normalized) || (weekday && accepted.includes(weekday))) {
       correct++;
     } else if (required.has(name)) {
       missedRequired.push(name);

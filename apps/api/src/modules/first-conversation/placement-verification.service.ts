@@ -1,4 +1,4 @@
-import { admitsPlacement } from './placement-start.policy';
+import { admitsPlacement, challengeEnabled } from './placement-start.policy';
 import { PlacementRatersService, liveRubric } from './placement-raters.service';
 import { PlacementRecommendationService } from './placement-recommendation.service';
 import { Inject, Injectable } from '@nestjs/common';
@@ -208,6 +208,7 @@ export class PlacementVerificationService {
       if (!lesson.teacher)
         return verificationOutput.parse({ status, ...(shared ? { skill_profile: shared } : {}) });
       const source = attempt?.source ?? 'direct';
+      const challenge = challengeEnabled(this.config.env, lesson.student_id);
       let online;
       if (
         attempt &&
@@ -257,11 +258,11 @@ export class PlacementVerificationService {
         skill_profile: shared ?? profile,
         recommendation,
         ...(reviews.length ? { reviews } : {}),
-        required: shared ? [] : requirements(profile, source === 'direct'),
+        required: shared ? [] : requirements(profile, source === 'direct' || challenge),
         tasks:
           shared || historical || (source !== 'direct' && attempt?.state !== 'submitted')
             ? []
-            : tasksFor(profile),
+            : tasksFor(profile, challenge),
         online,
         observations: observations
           .filter((o) => o.lesson_id === lessonId && o.teacher_id === actor.id)
@@ -322,7 +323,6 @@ export class PlacementVerificationService {
         const data = await this.load(tx, lessonId, lesson, true);
         if (input.attempt_id !== (data.attempt?.id ?? null)) conflict();
         checkVersion(data.revision, input.expected_revision);
-        const result = evaluate(input);
         const prior = data.observations
           .slice()
           .reverse()
@@ -343,6 +343,11 @@ export class PlacementVerificationService {
           data.profile[input.skill]?.independent?.completed == null
         )
           invalid();
+        // Corrections must use the original answer key, even after changing the challenge list.
+        const challenge = input.replaces_id
+          ? prior?.task_version.endsWith('-v2') === true
+          : challengeEnabled(this.config.env, lesson.student_id);
+        const result = evaluate(input, challenge);
         let attemptId = data.attempt?.id;
         if (!attemptId) {
           const created = await tx.query<{ id: string }>(
@@ -422,7 +427,14 @@ export class PlacementVerificationService {
           conflict();
         checkVersion(revision, input.evidence_version);
         const confirm = input.action === 'confirm';
-        if (confirm && requirements(profile, attempt.source === 'direct').length) invalid();
+        if (
+          confirm &&
+          requirements(
+            profile,
+            attempt.source === 'direct' || challengeEnabled(this.config.env, lesson.student_id),
+          ).length
+        )
+          invalid();
         const status = confirm ? 'confirmed' : 'review_required';
         await tx.query(
           `INSERT INTO placement_decisions(attempt_id,evidence_version,status,skill_profile,recommendation,reviewer_id,reviewed_at)

@@ -162,6 +162,7 @@ async function classroom(
           source: 'rules',
           title: 'Đối chiếu lịch họp',
           activity: 'So sánh giờ họp cũ và mới.',
+          material: 'Hai email và phiếu ghi lịch.',
           success_criterion: 'Xác nhận đúng giờ họp.',
           teacher_reason: 'Ưu tiên giáo viên Đọc hiểu.',
         },
@@ -227,7 +228,7 @@ test('teacherBlindFirst and teacherConfirmsTwoSkills with cancellation, version 
   await open();
   const box = panel(page);
   await expect(box).toBeVisible();
-  await expect(box).not.toContainText(/Nhận xét riêng|30\/30|Đối chiếu lịch họp/);
+  await expect(box).not.toContainText(/Nhận xét riêng|30\/30|Đối chiếu lịch họp|Hai email/);
   await box.scrollIntoViewIfNeeded();
   await capture(page, 'teacher-start');
   const day = box.getByLabel('Ngày họp', { exact: true });
@@ -249,6 +250,7 @@ test('teacherBlindFirst and teacherConfirmsTwoSkills with cancellation, version 
   await day.fill('Monday');
   await save.dblclick();
   await expect(box).toContainText('Hai AI đồng thuận');
+  await expect(box).toContainText('Hai email và phiếu ghi lịch.');
   expect(state.saved.map((x) => x.skill)).toEqual(['reading', 'speaking']);
   await expect(box).not.toContainText('private-model');
   await box.getByLabel('Lý do quyết định').fill('Học viên tự xác nhận đúng lịch.');
@@ -309,7 +311,9 @@ test('trialCarryOver shows confirmed learner summary without teacher data and hi
   const box = panel(page);
   await expect(box).toContainText('Đã xác minh');
   await expect(box).toContainText('3/4');
-  await expect(box).not.toContainText(/Nhận xét riêng|30\/30|Riêng tư|Đối chiếu lịch họp|Monday/);
+  await expect(box).not.toContainText(
+    /Nhận xét riêng|30\/30|Riêng tư|Đối chiếu lịch họp|Hai email|Monday/,
+  );
   await expect(box.getByRole('button')).toHaveCount(0);
   await box.scrollIntoViewIfNeeded();
   await capture(page, 'learner-confirmed');

@@ -173,6 +173,11 @@ function Advice({ data }: { data: TeacherPlacement }) {
           <span className="text-xs font-medium text-muted-foreground">Gợi ý theo quy tắc</span>
           <strong>{rec.title}</strong>
           <span>{rec.activity}</span>
+          {rec.material && (
+            <span>
+              <strong>Học liệu</strong> · {rec.material}
+            </span>
+          )}
           <span>{rec.success_criterion}</span>
           <span>{rec.teacher_reason}</span>
         </div>

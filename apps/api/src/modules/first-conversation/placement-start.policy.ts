@@ -16,6 +16,10 @@ export function admitsPlacement(env: AppConfig['env'], studentId: string) {
   );
 }
 
+export function challengeEnabled(env: AppConfig['env'], studentId: string) {
+  return admitsPlacement(env, studentId) && env.PLACEMENT_CHALLENGE_STUDENT_IDS.includes(studentId);
+}
+
 export interface ResolvedExam {
   snapshot: AiExamSnapshotV2;
   source: 'ai' | 'bank';
