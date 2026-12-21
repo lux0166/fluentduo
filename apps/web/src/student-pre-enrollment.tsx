@@ -13,6 +13,7 @@ import {
 } from './student-enrollment-gate';
 import { StudentStartPanel } from './trial-offer-cta';
 import { Brand, LoadState, Notice } from './ui';
+import './pce/pce.css';
 
 const StudentCatalogPage = lazy(() =>
   import('./student-catalog').then((module) => ({ default: module.StudentCatalogPage })),

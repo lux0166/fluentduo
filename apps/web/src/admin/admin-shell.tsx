@@ -79,6 +79,7 @@ import {
 } from './admin-permissions';
 import { AdminShellProvider, useAdminShell } from './admin-context';
 import { applyAdminThemeToDocument, useAdminTheme } from './admin-theme';
+import './admin.css';
 
 type UserSearchItem = Output<'/api/v1/users'>['items'][number];
 type CourseSearchItem = Output<'/api/v1/courses'>['items'][number];

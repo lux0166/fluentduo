@@ -7,6 +7,7 @@ import {
   type PlatformPolicy,
 } from './platform-policy';
 import { PublicHeader } from './public-header';
+import { landingHero } from './landing-hero';
 import { useLandingMotion } from './landing-motion';
 import { JourneyRoadmap } from './landing-journey-roadmap';
 import { JourneyLesson } from './landing-journey-lesson';
@@ -183,12 +184,9 @@ export function Landing() {
             </div>
             <figure className="hero-media">
               <picture>
-                <source
-                  media="(max-width: 720px)"
-                  srcSet="/images/landing-journey/learner-notes-mobile.webp"
-                />
+                <source media={landingHero.media} srcSet={landingHero.mobile} />
                 <img
-                  src="/images/landing-journey/learner-notes.webp"
+                  src={landingHero.desktop}
                   width={1040}
                   height={1120}
                   alt="Người học đeo tai nghe ghi chép trong sổ tay"

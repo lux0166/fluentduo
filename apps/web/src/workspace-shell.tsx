@@ -5,9 +5,12 @@ import { LearnerShell } from './components/shell/learner-shell';
 import { useUnreadNotificationsCount } from './components/shell/notification-bell-link';
 import { StaffSidebarShell } from './components/shell/staff-sidebar-shell';
 import { Brand } from './ui';
+import './pce/pce.css';
 
 const LazyTeacherShell = lazy(() =>
-  import('./teacher-shell').then((module) => ({ default: module.TeacherShell })),
+  Promise.all([import('./teacher-shell'), import('./teacher-workspace.css')]).then(([module]) => ({
+    default: module.TeacherShell,
+  })),
 );
 
 function TeacherShellBridge({

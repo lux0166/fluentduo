@@ -47,7 +47,6 @@ import {
   useStudentEnrollmentGate,
 } from './student-enrollment-gate';
 import { WorkspaceArea } from './workspace-area';
-import './pce/pce.css';
 
 let LoadedLanding: ComponentType | undefined;
 const LazyLanding = lazy(() =>
@@ -162,7 +161,9 @@ function RequireAdminPermission({
   return hasAnyAdminPermission(user, anyOf) ? <>{children}</> : <AdminForbiddenPage user={user} />;
 }
 const ClassroomRoomPage = lazy(() =>
-  import('./classroom-room').then((module) => ({ default: module.ClassroomRoomPage })),
+  Promise.all([import('./classroom-room'), import('./pce/pce.css')]).then(([module]) => ({
+    default: module.ClassroomRoomPage,
+  })),
 );
 const WorkspaceShell = lazy(() => import('./workspace-shell'));
 

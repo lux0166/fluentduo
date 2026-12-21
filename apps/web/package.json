@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "design:dither": "node scripts/generate-dither.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/precompress-assets.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:ci": "playwright test --config playwright.ci.config.ts",
