@@ -8,6 +8,7 @@ import {
   normalizeTaskLength,
   documentIssue,
   scheduleFromContext,
+  readingFromContext,
   alignWeekdays,
   cleanEnglishOption,
   cleanVietnamese,
@@ -207,4 +208,34 @@ test('the old time cannot be the answer for the updated session', () => {
       change_en: 'The workshop will begin at 09:00 on Friday instead and the client will attend.',
     }),
   );
+});
+
+test('each single reading answer comes from the stated duties and explicit coverage rules', () => {
+  for (const i of [1, 2] as const) {
+    const input = {
+      context_en:
+        'We have a shipment of medical instruments to prepare for the new distribution centre. Please follow the revised checklist.',
+      context_vi:
+        'Chúng ta cần chuẩn bị một lô thiết bị y tế cho trung tâm phân phối mới. Vui lòng làm theo danh sách mới.',
+      tasks: [
+        { action_en: 'check the delivery address', action_vi: 'kiểm tra địa chỉ giao hàng' },
+        { action_en: 'print the shipping labels', action_vi: 'in nhãn vận chuyển' },
+        { action_en: 'seal the boxes', action_vi: 'niêm phong các thùng' },
+        { action_en: 'book the collection van', action_vi: 'đặt xe lấy hàng' },
+      ],
+    };
+    const d = readingFromContext(input, i);
+    const p = d.single_passages[0];
+    assert.ok(p);
+    assert.equal(d.reading_single_questions.length, 4);
+    for (const q of d.reading_single_questions) {
+      assert.equal(q.passage_id, p.id);
+      assert.ok(p.body.includes(q.options[q.correct_answer]));
+      assert.equal(new Set(Object.values(q.options)).size, 4);
+      assert.ok(!/intended recipient|purpose of requiring/i.test(q.prompt));
+    }
+    assert.throws(() =>
+      readingFromContext({ ...input, tasks: input.tasks.map(() => input.tasks[0]) }, i),
+    );
+  }
 });

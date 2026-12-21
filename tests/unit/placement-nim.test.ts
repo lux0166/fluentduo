@@ -86,19 +86,28 @@ test('FD-01: NIM streams six bounded sections and retries only the rejected sect
       ],
     },
     single_1: {
-      single_passages: f.passages
-        .filter((p) => p.id === 'p_single_1')
-        .map((p) => ({
-          ...p,
-          translation_vi: 'Kế hoạch thứ Năm. ' + p.translation_vi,
-        })),
-      reading_single_questions: f.questions.slice(14, 18),
+      context_en:
+        'We have a shipment of medical instruments to prepare for the new distribution centre. Please follow the revised checklist.',
+      context_vi:
+        'Chúng ta cần chuẩn bị một lô thiết bị y tế cho trung tâm phân phối mới. Vui lòng làm theo danh sách mới.',
+      tasks: [
+        { action_en: 'check the delivery address', action_vi: 'kiểm tra địa chỉ giao hàng' },
+        { action_en: 'print the shipping labels', action_vi: 'in nhãn vận chuyển' },
+        { action_en: 'seal the boxes', action_vi: 'niêm phong các thùng' },
+        { action_en: 'book the collection van', action_vi: 'đặt xe lấy hàng' },
+      ],
     },
     single_2: {
-      single_passages: f.passages
-        .filter((p) => p.id === 'p_single_2')
-        .map((p) => ({ ...p, translation_vi: 'Báo cáo thứ Sáu. ' + p.translation_vi })),
-      reading_single_questions: f.questions.slice(18, 22),
+      context_en:
+        'Please use the new registration system for our regional conference. Each member of the team has a specific role.',
+      context_vi:
+        'Vui lòng dùng hệ thống đăng ký mới cho hội nghị khu vực. Mỗi thành viên trong nhóm có vai trò riêng.',
+      tasks: [
+        { action_en: 'update the list of guests', action_vi: 'cập nhật danh sách khách' },
+        { action_en: 'confirm the speakers', action_vi: 'xác nhận diễn giả' },
+        { action_en: 'arrange catering for the event', action_vi: 'đặt tiệc cho sự kiện' },
+        { action_en: 'prepare the guest badges', action_vi: 'chuẩn bị thẻ đeo cho khách' },
+      ],
     },
     double: {
       topic_en: 'packing requirements',

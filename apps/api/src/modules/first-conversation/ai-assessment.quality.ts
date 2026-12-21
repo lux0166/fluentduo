@@ -121,7 +121,13 @@ function item(frame: Frame, index: number, passage?: string): Question {
   return {
     id: 'q' + (index + 1),
     cefr,
-    section: passage ? 'cloze' : 'grammar_vocab',
+    section: !passage
+      ? 'grammar_vocab'
+      : passage.startsWith('p_single_')
+        ? 'reading_single'
+        : passage.startsWith('p_double_')
+          ? 'reading_double'
+          : 'cloze',
     subskill,
     ...(passage ? { passage_id: passage } : {}),
     prompt,
@@ -305,6 +311,200 @@ export function clozeFromContext(raw: unknown) {
   };
 }
 
+// Generate a different workplace scenario for each text. Assemble explicit
+// facts and questions together so neither the addressee nor a motive is guessed.
+export const readingContext = z.object({
+  context_en: introduction,
+  context_vi: introduction,
+  tasks: z.array(message.pick({ action_en: true, action_vi: true })).length(4),
+});
+const colleagues = [
+  'Maya',
+  'Jon',
+  'Rita',
+  'Omar',
+  'Ella',
+  'Liam',
+  'Hana',
+  'Ivan',
+  'Nina',
+  'Peter',
+  'Sara',
+  'Ben',
+  'Linh',
+  'Minh',
+  'Anita',
+  'Kai',
+  'Grace',
+  'Noah',
+  'Iris',
+  'Diego',
+];
+export function readingFromContext(raw: unknown, index: 1 | 2) {
+  const data = readingContext.parse(raw);
+  ensureContext(
+    data,
+    data.tasks.map((t) => t.action_en),
+  );
+  const english = data.tasks.map((t) => t.action_en.charAt(0).toLowerCase() + t.action_en.slice(1));
+  const vietnamese = data.tasks.map(
+    (t) => t.action_vi.charAt(0).toLowerCase() + t.action_vi.slice(1),
+  );
+  if (english.some((x) => x.split(/\s+/).length < 2 || /^(?:will|should|please|we|to)\b/i.test(x)))
+    throw Error('Expected distinct actions');
+  const seed = createHash('sha256').update(data.context_en).digest();
+  const pool = [...colleagues];
+  const names = english.map(
+    (_, i) => pool.splice(seed.readUInt16BE(i * 2) % pool.length, 1)[0] ?? '',
+  );
+  const owners = (n: number): ChoiceSet => [...names.slice(n), ...names.slice(0, n)] as ChoiceSet;
+  const actions = (n: number): ChoiceSet =>
+    [...english.slice(n), ...english.slice(0, n)] as ChoiceSet;
+  const number = seed.readUInt16BE(10) % 4;
+  const [a, b, c, d] = [0, 1, 2, 3].map((x) => (number + x) % 4) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const intro = alignWeekdays(data.context_en, data.context_vi);
+  const list = names.map((name, i) => name + ' will ' + english[i] + '.').join(' ');
+  const listVi = names.map((name, i) => name + ' sẽ ' + vietnamese[i] + '.').join(' ');
+  let frames: Frame[], body: string, vi: string;
+  if (index === 1) {
+    body =
+      'Dear team,\n\n' +
+      data.context_en +
+      '\n\nPlease complete the following steps in order. ' +
+      list +
+      ' Wait for the previous step to finish before starting your own. If ' +
+      names[d] +
+      ' is away, ' +
+      names[a] +
+      ' will also handle that step.';
+    vi =
+      'Chào cả nhóm,\n\n' +
+      intro +
+      '\n\nVui lòng làm theo thứ tự sau. ' +
+      listVi +
+      ' Hãy chờ bước trước hoàn tất rồi mới bắt đầu phần việc của mình. Nếu ' +
+      names[d] +
+      ' vắng mặt, ' +
+      names[a] +
+      ' sẽ phụ trách thêm bước đó.';
+    frames = [
+      [
+        'A2',
+        'Responsibility',
+        'Who is normally assigned to ' + english[b] + '?',
+        owners(b),
+        'là người được giao nhiệm vụ ' + vietnamese[b] + '.',
+      ],
+      [
+        'A2',
+        'Task details',
+        'Which task is assigned to ' + names[c] + ' in the regular plan?',
+        actions(c),
+        'là nhiệm vụ của ' + names[c] + ' trong thư.',
+      ],
+      [
+        'B1',
+        'Sequence',
+        'Whose work must be finished immediately before the team can ' + english[2] + '?',
+        owners(1),
+        'thực hiện bước thứ hai, ngay trước bước ' + vietnamese[2] + '.',
+      ],
+      [
+        'B1',
+        'Substitution',
+        'If ' + names[d] + ' is absent, who will ' + english[d] + '?',
+        owners(a),
+        'được chỉ định làm thay công việc này nếu ' + names[d] + ' vắng mặt.',
+      ],
+    ];
+  } else {
+    body =
+      data.context_en +
+      '\n\nRegular responsibilities: ' +
+      list +
+      '\n\nTemporary changes: During training, ' +
+      names[a] +
+      ' and ' +
+      names[c] +
+      ' will exchange duties. ' +
+      names[b] +
+      ' will be on leave, so ' +
+      names[d] +
+      ' will take over that duty in addition to their own. The regular assignments resume as soon as training ends.';
+    vi =
+      intro +
+      '\n\nPhân công thường lệ như sau. ' +
+      listVi +
+      '\n\nTrong thời gian tập huấn, ' +
+      names[a] +
+      ' và ' +
+      names[c] +
+      ' đổi nhiệm vụ cho nhau. ' +
+      names[b] +
+      ' nghỉ phép nên ' +
+      names[d] +
+      ' sẽ kiêm luôn phần việc đó. Ngay khi tập huấn kết thúc, mọi người trở lại công việc thường lệ.';
+    frames = [
+      [
+        'B1',
+        'Temporary cover',
+        'Who takes responsibility for the task to ' +
+          english[b] +
+          ' while ' +
+          names[b] +
+          ' is on leave?',
+        owners(d),
+        'kiêm nhiệm phần việc của ' + names[b] + ' trong thời gian tập huấn.',
+      ],
+      [
+        'B2',
+        'Exchange of duties',
+        'Which task will ' + names[a] + ' take over from ' + names[c] + ' during training?',
+        actions(c),
+        'là việc thường ngày của ' +
+          names[c] +
+          '. Khi đổi nhiệm vụ, ' +
+          names[a] +
+          ' đảm nhận việc này.',
+      ],
+      [
+        'B2',
+        'Continuity',
+        'Who will still ' + english[d] + ' while also covering a colleague?',
+        owners(d),
+        'vẫn phụ trách nhiệm vụ này khi làm thay cho ' + names[b] + '.',
+      ],
+      [
+        'B2',
+        'End of exception',
+        'Once training is over, who will again ' + english[a] + '?',
+        owners(a),
+        'trở lại nhiệm vụ ' + vietnamese[a] + ' khi kết thúc tập huấn.',
+      ],
+    ];
+  }
+  const id = 'p_single_' + index;
+  const p: AiPassageSnapshot = {
+    id,
+    kind: 'single',
+    label: 'Bài đọc ' + index,
+    heading: index === 1 ? 'Team instructions' : 'Temporary assignments',
+    body,
+    translation_vi: vi,
+  };
+  return {
+    single_passages: [p],
+    reading_single_questions: frames.map((frame, i) =>
+      item(frame, (index === 1 ? 14 : 18) + i, id),
+    ),
+  };
+}
+
 // Derive both documents and the answer key from one timetable. The model
 // supplies the business context only, never the revised times or rooms.
 export const scheduleContext = z.object({
@@ -427,10 +627,7 @@ export function scheduleFromContext(raw: unknown) {
   ];
   return {
     double_passages: docs,
-    reading_double_questions: frames.map((frame, i) => ({
-      ...item(frame, 22 + i, 'p_double_a'),
-      section: 'reading_double' as const,
-    })),
+    reading_double_questions: frames.map((frame, i) => item(frame, 22 + i, 'p_double_a')),
   };
 }
 
@@ -489,7 +686,13 @@ export function documentIssue(passages: AiPassageSnapshot[], items: Question[]) 
       )
     )
       return 'Ambiguous document comparison';
-    const why = q.explanation_vi.toLowerCase();
+    // In an ordinal such as “bước thứ hai”, “thứ hai” means second, not Monday.
+    const why = q.explanation_vi
+      .toLowerCase()
+      .replace(
+        /(?:bước|câu|dòng|đoạn|mục|lần|văn bản|tài liệu) thứ (?:hai|ba|tư|năm|sáu|bảy)(?!\p{L})/gu,
+        '',
+      );
     for (const [i, day] of weekdays.entries()) {
       const name = thu[i];
       if (name && why.includes(name) && !docs.includes(day.toLowerCase()))
