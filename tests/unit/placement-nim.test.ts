@@ -53,7 +53,9 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   const parts: Record<string, unknown> = {
     grammar: { theme_label: f.theme_label, grammar_questions: f.questions.slice(0, 8) },
     cloze: {
-      cloze_passages: f.passages.filter((p) => p.kind === 'cloze'),
+      cloze_passages: f.passages
+        .filter((p) => p.kind === 'cloze')
+        .map((p) => ({ ...p, body: p.body.split(/\[[1-3]\]/) })),
       cloze_questions: f.questions.slice(8, 14),
     },
     single: {
@@ -135,6 +137,10 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   assert.equal(result.questions.length, 30);
   assert.equal(result.writing_tasks.length, 2);
   assert.equal(result.passages.length, 6);
+  for (const passage of result.passages.filter((p) => p.kind === 'cloze')) {
+    const original = f.passages.find((p) => p.id === passage.id);
+    assert.equal(passage.body, original?.body);
+  }
   for (const q of presentAiExamForLearner(result, studentId, false, {}).questions) {
     assert.equal(q.review, undefined);
     assert.equal('correct_answer' in q, false);

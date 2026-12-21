@@ -867,6 +867,26 @@ const nimPragmaticsWritingSchema = chunkPragmaticsWritingRequestSchema.extend({
 });
 const shortSkillInstruction =
   'For subskill use a short skill label of 2 to 4 words, at most 60 characters.';
+// Produce blank numbers deterministically. Each boundary is a missing word, in question order.
+const nimClozeSchema = z.object({
+  cloze_passages: z
+    .array(llmPassageSchema.extend({ body: z.array(z.string().trim().min(1)).length(4) }))
+    .length(2),
+  cloze_questions: z.array(nimQuestionSchema).length(6),
+});
+function normalizeNimCloze(raw: unknown): unknown {
+  const parsed = nimClozeSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  return normalizeUseOfEnglishChunk({
+    ...parsed.data,
+    cloze_passages: parsed.data.cloze_passages.map((p) => ({
+      ...p,
+      body: p.body.reduce(
+        (text, part, i) => text + ' [' + i + ']' + (/^[.,;:!?]/.test(part) ? '' : ' ') + part,
+      ),
+    })),
+  });
+}
 const nimSections = {
   grammar: {
     schema: z.object({
@@ -879,14 +899,11 @@ const nimSections = {
       'Write a short Vietnamese theme_label and exactly 8 standalone grammar_vocab questions q1..q8, two per CEFR level A2 to C1. Each prompt must be an English sentence with a ______ gap. Test a different pattern each time. Never repeat a choice, even with different casing. Omit passage_id and context_line.',
   },
   cloze: {
-    schema: z.object({
-      cloze_passages: z.array(llmPassageSchema).length(2),
-      cloze_questions: z.array(nimQuestionSchema).length(6),
-    }),
+    schema: nimClozeSchema,
     validate: cloze,
-    normalize: normalizeUseOfEnglishChunk,
+    normalize: normalizeNimCloze,
     instructions:
-      'Write two distinct English cloze texts p_cloze_1 and p_cloze_2, each 90–120 words. In EACH body replace three different words with [1], [2], [3] in order, exactly once each. Restart numbering at [1] in the second text. Write 3 questions per text (q9..q11 then q12..q14), section cloze. Match each passage_id and blank number. Vary the six tested language points (verb form, preposition, modifier, connector, adjective, noun). Never reuse a set of four options, even in a different order. Prompt example: Choose the best option for blank [1].',
+      'Write two distinct English cloze texts p_cloze_1 and p_cloze_2, each 90–120 words. For EACH text omit three words. Return body as FOUR consecutive string fragments. The system inserts blanks [1], [2], [3] BETWEEN fragments. Never put markers or underscores inside the fragments. Example body: ["The call starts", "noon. We need", "finish the report", "the call begins."]. Write 3 questions per text (q9..q11 then q12..q14), section cloze, matching each passage_id and missing word in order. Vary the tested points across both texts (verb form, preposition, modifier, connector, adjective, noun). Never reuse a set of options. Prompt example: Choose the best option for blank [1].',
   },
   single: {
     schema: z.object({
