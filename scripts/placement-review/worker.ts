@@ -31,7 +31,9 @@ async function main() {
       'https://integrate.api.nvidia.com/v1/chat/completions',
       key,
       model,
-      36000,
+      // Writing and reading run sequentially per model. Leave 12 seconds
+      // for startup and persistence within the 110-second service timeout.
+      prompt.schemaName === 'placement_writing_v1' ? 62_000 : 36_000,
       fetch,
       undefined,
       { maxRetries: 0, requireExactModel: true },
