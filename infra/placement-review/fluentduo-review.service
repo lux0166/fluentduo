@@ -1,0 +1,28 @@
+[Unit]
+Description=FluentDuo isolated placement second opinions for one QA learner
+After=network-online.target postgresql.service
+ConditionPathExists=/etc/fluentduo-review/enabled
+[Service]
+Type=oneshot
+User=fdreview
+Group=fdreview
+StateDirectory=fluentduo-review
+StateDirectoryMode=0700
+RuntimeDirectory=fluentduo-review
+RuntimeDirectoryMode=0700
+LoadCredential=nvidia:/etc/fluentduo-review/nvidia
+ExecStartPre=+/opt/fluentduo-review/select.sh
+ExecStart=/opt/fluentduo/runtime/node-v24.22.1-linux-x64/bin/node --max-old-space-size=72 /opt/fluentduo-review/worker.cjs
+TimeoutStartSec=110
+MemoryMax=150M
+CPUQuota=35%
+Nice=15
+TasksMax=28
+UMask=0077
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+InaccessiblePaths=/etc/fluentduo /opt/fluentduo/releases

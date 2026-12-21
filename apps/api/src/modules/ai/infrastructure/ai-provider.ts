@@ -1125,6 +1125,7 @@ export async function executeOpenAiStructuredJson(params: {
   fallbackModel?: string | null | undefined;
   reasoningEffort?: AiReasoningEffort | undefined;
   skipJsonSchema?: boolean | undefined;
+  requireExactModel?: boolean | undefined;
   stream?: boolean | undefined;
   retryOnTimeout?: boolean | undefined;
   timeoutMs: number;
@@ -1295,6 +1296,11 @@ export async function executeOpenAiStructuredJson(params: {
     let outputTokens = 0;
 
     if (params.stream && contentType.includes('text/event-stream')) {
+      if (params.requireExactModel)
+        throw new AiProviderException(
+          'AI_INVALID_OUTPUT',
+          'Cannot verify model in streaming response',
+        );
       const sseBytes = await readResponseBytesWithLimit(okResponse, MAX_JSON_RESPONSE_BYTES);
       const sseParsed = parseOpenAiSsePayload(sseBytes.toString('utf8'));
       rawContent = sseParsed.content;
@@ -1308,6 +1314,8 @@ export async function executeOpenAiStructuredJson(params: {
       );
       const record =
         typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+      if (params.requireExactModel && record['model'] !== targetModel)
+        throw new AiProviderException('AI_INVALID_OUTPUT', 'Unverified model identity');
       const choices = Array.isArray(record['choices']) ? record['choices'] : [];
       const firstChoice =
         choices[0] && typeof choices[0] === 'object'
@@ -2656,6 +2664,7 @@ export async function executeOpenAiTtsAudio(params: {
 }
 
 export interface OpenAiAdapterOptions {
+  requireExactModel?: boolean | undefined;
   fallbackModel?: string | null | undefined;
   reasoningEffort?: AiReasoningEffort | undefined;
   skipJsonSchema?: boolean | undefined;
@@ -2686,6 +2695,7 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       fallbackModel: this.options?.fallbackModel,
       reasoningEffort: this.options?.reasoningEffort,
       skipJsonSchema: this.options?.skipJsonSchema,
+      requireExactModel: this.options?.requireExactModel,
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
       dnsLookup: this.dnsLookup,
