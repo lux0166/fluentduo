@@ -23,7 +23,7 @@ const enFields = new Set([
   'agenda_en',
   'change_en',
   'context_en',
-  'facts_en',
+  'titles_en',
   'action_en',
   'sentence',
 ]);
@@ -95,7 +95,7 @@ const phrase = z
   .refine((value) => /^[^.!?;:_[\]{}<>\n]+$/u.test(value));
 export const grammarContext = z.object({
   theme_label: z.string().trim().min(4).max(120),
-  facts_en: z.array(phrase).length(8),
+  titles_en: z.array(phrase).length(8),
 });
 const introduction = z
   .string()
@@ -145,10 +145,38 @@ function ensureContext(data: unknown, values: string[]) {
 
 export function grammarFromContext(raw: unknown) {
   const data = grammarContext.parse(raw);
-  ensureContext(data, data.facts_en);
-  if (data.facts_en.some((x) => x.split(/\s+/).length < 4 || /^(?:whether|that|if)\b/i.test(x)))
-    throw Error('Expected standalone clauses');
-  const f = data.facts_en;
+  ensureContext(
+    data,
+    data.titles_en.map((title) => title.replace(/[“”"]/g, '')),
+  );
+  // A generated title is quoted as a name, never interpolated as a clause.
+  // The finite verb and its subject therefore always agree.
+  const verbs = [
+    'has received',
+    'can locate',
+    'has reviewed',
+    'needs to update',
+    'has approved',
+    'can access',
+    'has proofread',
+    'is ready to publish',
+    'has signed off on',
+    'can open',
+    'has downloaded',
+    'plans to revise',
+    'has filed',
+    'has printed',
+    'can share',
+    'has read',
+  ];
+  const seed = createHash('sha256').update(JSON.stringify(data.titles_en)).digest();
+  const f = data.titles_en.map((value, i) => {
+    const title = value.replace(/^["“]|["”]$/gu, '').trim();
+    if (!title || /["“”]/u.test(title)) throw Error('Invalid document title');
+    const name = colleagues[(seed.readUInt16BE(0) + i) % colleagues.length];
+    const verb = verbs[(seed.readUInt16BE(2) + i) % verbs.length];
+    return name + ' ' + verb + ' “' + title + '”';
+  });
   const frames: Frame[] = [
     [
       'A2',

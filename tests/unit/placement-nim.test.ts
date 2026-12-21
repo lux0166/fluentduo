@@ -54,15 +54,15 @@ test('FD-01: NIM streams six bounded sections and retries only the rejected sect
   const parts: Record<string, unknown> = {
     grammar: {
       theme_label: 'Hội thảo kỹ thuật',
-      facts_en: [
-        'the designs meet current standards',
-        'the coordinator can attend the meeting',
-        'the shop has enough supplies',
-        'the bags arrived on Tuesday',
-        'the driver can meet the deadline',
-        'the mechanic is back at work',
-        'the supplier needs a revised order',
-        'the machine needs an overhaul',
+      titles_en: [
+        'Visitor Access List',
+        'Staff Training Timetable',
+        'Safety Inspection Summary',
+        'Equipment Rental Agreement',
+        'Venue Booking Form',
+        'Delivery Route Map',
+        'Financial Review Notes',
+        'Conference Registration Guide',
       ],
     },
     cloze: {

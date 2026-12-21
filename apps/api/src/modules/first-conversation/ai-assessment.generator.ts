@@ -914,7 +914,7 @@ const nimSections = {
     validate: grammar,
     normalize: grammarFromContext,
     instructions:
-      'Return theme_label in natural Vietnamese with accents. For facts_en write eight distinct complete English clauses in the present tense about the theme. Each clause needs its own subject and verb, 7 to 14 words. Each must fit directly after "whether" or "that". Start with a lower case article or pronoun. No punctuation, leading conjunctions, gaps or answers. Use original facts specific to this theme.',
+      'Return theme_label in natural Vietnamese with accents. For titles_en write exactly eight distinct short English document titles specific to this theme. Each is an original file title in title case using 3 to 7 words, for example a plan, report, schedule or handbook. No full sentences, names, quotation marks, punctuation or file extensions.',
   },
   cloze: {
     schema: clozeContext,

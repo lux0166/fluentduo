@@ -24,18 +24,19 @@ const fixture = buildFixtureAiExam({
   generatedAt: new Date().toISOString(),
 });
 test('derive grammar keys from syntax independently of AI option order and explanations', () => {
-  const facts_en = [
-    'the venue has enough seats',
-    'the delegates need translation',
-    'the van has a spare tyre',
-    'the labels meet the standard',
-    'the team can use the new scanner',
-    'the office needs more desks',
-    'the hotel accepts online payments',
-    'the bank can extend the deadline',
+  const titles_en = [
+    'Visitor Access List',
+    'Staff Training Timetable',
+    'Safety Inspection Summary',
+    'Equipment Rental Agreement',
+    'Venue Booking Form',
+    'Delivery Route Map',
+    'Financial Review Notes',
+    'Conference Registration Guide',
   ];
-  const g = grammarFromContext({ theme_label: 'Lịch công tác', facts_en });
+  const g = grammarFromContext({ theme_label: 'Lịch công tác', titles_en });
   assert.equal(g.grammar_questions.length, 8);
+  assert.ok(g.grammar_questions.every((q, i) => q.prompt.includes('“' + titles_en[i] + '”')));
   for (const item of g.grammar_questions) {
     assert.equal(item.prompt.match(/______/g)?.length, 1);
     assert.equal(new Set(Object.values(item.options)).size, 4);
@@ -48,7 +49,7 @@ test('derive grammar keys from syntax independently of AI option order and expla
     /together with .+?, is responsible/,
   );
   assert.throws(() =>
-    grammarFromContext({ theme_label: 'Nội dung', facts_en: facts_en.map(() => facts_en[0]) }),
+    grammarFromContext({ theme_label: 'Nội dung', titles_en: titles_en.map(() => titles_en[0]) }),
   );
 });
 test('derive cloze gaps and keys together, without putting a conjunction before a noun phrase', () => {
