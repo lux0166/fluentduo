@@ -867,8 +867,8 @@ const nimPragmaticsWritingSchema = chunkPragmaticsWritingRequestSchema.extend({
 });
 const shortSkillInstruction =
   'For subskill use a short skill label of 2 to 4 words, at most 60 characters.';
-// Derive each gap from the keyed phrase in a complete sentence. Never expose a
-// translation or add blank numbers between unrelated fragments.
+// Each question owns one sentence and one gap. Accept a single explicit blank
+// or remove a whole keyed phrase from a fully inflected English sentence.
 const nimClozeSchema = z.object({
   cloze_questions: z
     .array(
@@ -884,7 +884,11 @@ const nimClozeSchema = z.object({
     )
     .length(6),
   cloze_passages: z
-    .array(llmPassageSchema.pick({ label: true, heading: true, translation_vi: true }))
+    .array(
+      llmPassageSchema
+        .pick({ label: true, heading: true, translation_vi: true })
+        .extend({ translation_vi: z.string().min(30).max(3200) }),
+    )
     .length(2),
 });
 function normalizeNimCloze(raw: unknown): unknown {
@@ -904,14 +908,26 @@ function normalizeNimCloze(raw: unknown): unknown {
       !p ||
       !key ||
       /[\u00c0-\u024f\u1e00-\u1eff]/u.test(text) ||
-      /Vietnamese|translation_vi|_{2,}|\[\d+\]/i.test(text)
+      /Vietnamese|translation_vi/i.test(text)
     )
       return null;
-    const pos = text.toLowerCase().indexOf(key.toLowerCase());
-    const end = pos + key.length;
-    if (pos < 0 || /[a-z0-9]/i.test(text.charAt(pos - 1) + text.charAt(end))) return null;
     const gap = '[' + ((i % 3) + 1) + ']';
-    p.body += (p.body ? ' ' : '') + text.slice(0, pos) + gap + text.slice(end);
+    const blanks = text.match(/_{2,}|\[\d+\]/g) ?? [];
+    if (blanks.length > 1) return null;
+    let masked: string;
+    if (blanks[0]) {
+      masked = text.replace(blanks[0], gap);
+    } else {
+      const source = text.toLowerCase(),
+        word = key.toLowerCase();
+      let pos = source.indexOf(word);
+      while (pos >= 0 && /[a-z0-9]/i.test(text.charAt(pos - 1) + text.charAt(pos + word.length))) {
+        pos = source.indexOf(word, pos + 1);
+      }
+      if (pos < 0) return null;
+      masked = text.slice(0, pos) + gap + text.slice(pos + key.length);
+    }
+    p.body += (p.body ? ' ' : '') + masked;
     questions.push({
       ...q,
       passage_id: p.id,
@@ -936,7 +952,7 @@ const nimSections = {
     validate: cloze,
     normalize: normalizeNimCloze,
     instructions:
-      'Write six complete English sentences. Each must include its correct option verbatim as a separate word or phrase exactly once. Do NOT insert gaps, underscores, numbers or translations into the sentence. The server removes the correct option. Sentences 1–3 form one coherent workplace message, 4–6 a different message. Each sentence should contain 20–30 words. Use a different language point and set of choices each time. Supply two matching passage headings, labels and Vietnamese translations separately.',
+      'Write six English fill-in-the-blank questions. Each sentence contains exactly ONE internal ______ gap in place of its correct option. Example: We need to finish the report ______ noon on Friday. Use 4 unique options per question. Sentences 1–3 form one coherent workplace message, 4–6 a different message. Each sentence should contain 20–30 words. Vary grammar points and options. For EACH passage include a Vietnamese label, English heading and a full Vietnamese translation of all three completed sentences in translation_vi.',
   },
   single: {
     schema: z.object({

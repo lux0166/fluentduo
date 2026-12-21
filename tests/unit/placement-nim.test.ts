@@ -54,10 +54,12 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     grammar: { theme_label: f.theme_label, grammar_questions: f.questions.slice(0, 8) },
     cloze: {
       cloze_passages: f.passages.filter((p) => p.kind === 'cloze'),
-      cloze_questions: f.questions.slice(8, 14).map((q) => ({
+      cloze_questions: f.questions.slice(8, 14).map((q, i) => ({
         ...q,
         sentence:
-          'The specific term ' + q.options[q.correct_answer] + ' belongs here in the report.',
+          'The specific term ' +
+          (i % 3 === 0 ? '______' : q.options[q.correct_answer]) +
+          ' belongs here in the report.',
       })),
     },
     single: {
