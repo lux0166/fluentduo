@@ -1,5 +1,7 @@
 import { scoreTask } from './placement-task.policy';
 
+export const repeatedExcerpt =
+  'Chưa xác minh riêng tiêu chí này vì trùng dẫn chứng. Giáo viên cần kiểm tra bài gốc.';
 export const missingExcerpt = 'Chưa xác minh được trích dẫn. Giáo viên cần kiểm tra bài gốc.';
 export function qaExcerpt(quote: string, original: string, submitted: string) {
   if (

@@ -1,4 +1,4 @@
-import { missingExcerpt } from './placement-qa-evidence';
+import { missingExcerpt, repeatedExcerpt } from './placement-qa-evidence';
 import { scoreRevision } from './placement-qa-comparator';
 import type { StructuredJsonTransportParams } from '../ai/infrastructure/ai-provider';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -19,7 +19,12 @@ function scores({ model, writing }: Pick<Grade, 'model' | 'writing'>) {
     tasks: writing.tasks?.map((t) => ({
       id: t.task_id,
       missing: t.criteria
-        ? Object.values(t.criteria).filter((c) => c.note_vi === missingExcerpt).length
+        ? Object.values(t.criteria).filter(
+            (c) => c.note_vi === missingExcerpt || c.note_vi === repeatedExcerpt,
+          ).length
+        : 0,
+      repeated: t.criteria
+        ? Object.values(t.criteria).filter((c) => c.note_vi === repeatedExcerpt).length
         : 0,
       score: t.score,
       criteria:
@@ -98,7 +103,9 @@ export class PlacementQaRelay {
       adapter: {
         generateStructuredJson: async (prompt: StructuredJsonTransportParams) => {
           if (
-            !['placement_rating', 'placement_writing_v1'].includes(prompt.schemaName) ||
+            !['placement_rating', 'placement_writing_v1', 'placement_qa_adaptive'].includes(
+              prompt.schemaName,
+            ) ||
             prompt.audioInput
           )
             throw Error('Invalid QA request');

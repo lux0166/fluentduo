@@ -26,7 +26,20 @@ const output = z.strictObject({
 function evidencePair(skill: Skill) {
   return [skill + '-day', skill + '-time'] as const;
 }
-function ratingSchema(phase: Phase, required: readonly string[]) {
+function ratingSchema(phase: Phase, required: readonly string[], qaQuizIds?: readonly string[]) {
+  if (phase === 'before' && qaQuizIds?.length) {
+    // NVIDIA rejects uniqueItems. Enforce uniqueness on receipt, as for other ratings.
+    const ids = z.array(z.enum(qaQuizIds)).min(1).max(Math.min(16, qaQuizIds.length));
+    return z.toJSONSchema(
+      output.extend({
+        skill: z.literal('reading'),
+        priority: z.literal('reading').nullable(),
+        next_task_id: z.literal('verify-office-reading'),
+        evidence_ids: ids,
+      }),
+      { target: 'draft-7' },
+    );
+  }
   const contract =
     phase === 'before'
       ? output
@@ -348,7 +361,11 @@ export class PlacementRatersService {
             ].join('\n'),
             user: snapshot.payload,
             schemaName: 'placement_rating',
-            jsonSchema: ratingSchema(phase, snapshot.required),
+            jsonSchema: ratingSchema(
+              phase,
+              snapshot.required,
+              this.relay?.active(this.config.env) && skill === 'reading' ? snapshot.ids : undefined,
+            ),
             temperature: 0,
             maxTokens: 450,
           });

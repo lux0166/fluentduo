@@ -78,7 +78,17 @@ for (const mode of [
             evidence.fields.slice(-2).map((t: { correct: boolean }) => t.correct),
             [true, false],
           );
-        } else assert.equal(evidence.fields.length, 12);
+        } else {
+          assert.equal(evidence.fields.length, 12);
+          const contract = JSON.parse(JSON.stringify(prompt.jsonSchema));
+          assert.deepEqual(
+            contract.properties.evidence_ids.items.enum,
+            evidence.fields.map((item: { id: string }) => item.id),
+          );
+          assert.equal(contract.properties.evidence_ids.uniqueItems, undefined);
+          assert.equal(contract.properties.skill.const, 'reading');
+          assert.equal(contract.properties.next_task_id.const, 'verify-office-reading');
+        }
       }
       calls.push(prompt.schemaName);
       if (prompt.schemaName === 'placement_writing_v1' && model.startsWith('qwen/')) {
@@ -95,10 +105,10 @@ for (const mode of [
         throw Error('no route');
       if (mode === 'revoked') await consent(false);
       if (mode === 'pair' && prompt.schemaName === 'placement_writing_v1')
-        assert.match(prompt.system, /office-writing-qa-v3\.1/);
+        assert.match(prompt.system, /office-writing-qa-v4/);
       const c = {
         score: model.startsWith('nvidia/') ? 54 : mode === 'criterion_gap' ? 54 : 42,
-        note_vi: 'Có ví dụ trong bài.',
+        source: 1,
       };
       const e = {
         criteria: {
@@ -108,7 +118,6 @@ for (const mode of [
             mode === 'criterion_gap' && model.startsWith('qwen/') ? { ...c, score: 30 } : c,
           grammar_accuracy: c,
         },
-        feedback_vi: 'Hãy làm rõ mốc thời gian.',
       };
       const parsedContent =
         prompt.schemaName === 'placement_rating'
@@ -126,8 +135,6 @@ for (const mode of [
           : {
               task1_evaluation: e,
               task2_evaluation: e,
-              corrections: [],
-              overall_writing_feedback_vi: 'Hãy nêu rõ thời gian.',
             };
       if (prompt.schemaName === 'placement_writing_v1' && model.startsWith('qwen/')) {
         if (mode === 'invalid_shape') return { model, parsedContent: { unsafe: 'private' } };
@@ -136,14 +143,9 @@ for (const mode of [
             model,
             parsedContent: {
               ...parsedContent,
-              corrections: [
-                {
-                  task_id: 'task1',
-                  original: 'Not a real quotation',
-                  improved: 'Another quotation',
-                  reason_vi: 'Không đúng với bài gốc.',
-                },
-              ],
+              task1_evaluation: {
+                criteria: { ...e.criteria, task_achievement: { score: 42, source: 999 } },
+              },
             },
           };
       }
@@ -256,6 +258,7 @@ for (const mode of [
       assert.doesNotMatch(text, /Có ví dụ trong bài|Hãy làm rõ mốc|Hãy nêu rõ thời gian/);
       assert.match(text, /Chưa xác minh/);
       assert.equal((await worker.qaComparison(id))?.missingExcerpts, 16);
+      assert.match(text, /trùng/);
       assert.equal(ratings.rowCount, 2);
       await run();
       assert.equal(calls.length, 4);
