@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import { AiPlacementGeneratorService } from '../../apps/api/src/modules/first-conversation/ai-assessment.generator';
+import {
+  buildFixtureAiExam,
+  pickFreshThemeSeed,
+  presentAiExamForLearner,
+} from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
+import type { AppConfig } from '../../apps/api/src/shared/config/app-config';
+
+test('FD-01: NIM streams five bounded sections and retries only the rejected section', async () => {
+  const studentId = randomUUID();
+  const cfg = {
+    env: {
+      NODE_ENV: 'production',
+      AI_ENABLED: true,
+      AI_EXECUTION_MODE: 'live',
+      AI_PROVIDER: 'openai_compatible',
+      AI_API_URL: 'https://integrate.api.nvidia.com/v1/chat/completions',
+      AI_API_KEY: 'test-only',
+      AI_MODEL: 'unit-model',
+      AI_TIMEOUT_MS: 60000,
+      AI_PLACEMENT_NIM_MODEL: 'nvidia/placement-only',
+    },
+  } as unknown as AppConfig;
+  const otherRequests: string[] = [];
+  const defaultProvider = new AiProviderRegistry(cfg, async (_url, init) => {
+    const b = JSON.parse(String(init?.body));
+    otherRequests.push(b.model);
+    assert.ok(!b.stream);
+    return Response.json({
+      choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+    });
+  });
+  const other = await defaultProvider.generateStructuredJson({
+    system: 'sys',
+    user: 'usr',
+    schemaName: 'other_exam',
+    routingHint: 'exam_generation',
+    jsonSchema: { type: 'object', properties: { ok: { type: 'boolean' } } },
+    fixtureOutput: () => ({ ok: false }),
+    validate: (raw) => ({ ok: true, data: raw as { ok: boolean } }),
+  });
+  assert.equal(other.data.ok, true);
+  assert.deepEqual(otherRequests, ['unit-model']);
+  const f = buildFixtureAiExam({
+    themeSeed: pickFreshThemeSeed({ goal: 'work' }, [], () => 0),
+    generationId: randomUUID(),
+    generatedAt: new Date().toISOString(),
+  });
+  const parts: Record<string, unknown> = {
+    grammar: { theme_label: f.theme_label, grammar_questions: f.questions.slice(0, 8) },
+    cloze: {
+      cloze_passages: f.passages.filter((p) => p.kind === 'cloze'),
+      cloze_questions: f.questions.slice(8, 14),
+    },
+    single: {
+      single_passages: f.passages.filter((p) => p.kind === 'single'),
+      reading_single_questions: f.questions.slice(14, 22),
+    },
+    double: {
+      double_passages: f.passages.filter((p) => p.kind.startsWith('double')),
+      reading_double_questions: f.questions.slice(22, 26),
+    },
+    pragmatics_writing: {
+      pragmatics_questions: f.questions.slice(26),
+      writing_tasks: f.writing_tasks,
+      speaking_prompt: f.speaking_prompt,
+    },
+  };
+  const calls: string[] = [];
+  const providers = new AiProviderRegistry(cfg, async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    const name = body.response_format.json_schema.name.replace('ai_placement_v2_chunk_', '');
+    calls.push(name);
+    assert.equal(body.stream, true);
+    assert.equal(body.model, 'nvidia/placement-only');
+    const data = structuredClone(parts[name]);
+    if (!data) throw Error('Unexpected section ' + name);
+    const first = calls.filter((x) => x === name).length === 1;
+    if (first && name === 'single')
+      throw Object.assign(Error('socket timed out'), { code: 'ETIMEDOUT' });
+    if (first && name === 'cloze') {
+      const [a, b] = (data as { cloze_questions: typeof f.questions }).cloze_questions;
+      assert.ok(a && b);
+      b.options = { ...a.options };
+    }
+    if (first && name === 'grammar') {
+      const [question] = (data as { grammar_questions: typeof f.questions }).grammar_questions;
+      assert.ok(question);
+      question.options.a = question.options.b;
+    }
+    const event = JSON.stringify({
+      choices: [{ delta: { content: JSON.stringify(data) }, finish_reason: 'stop' }],
+    });
+    return new Response('data: ' + event + '\n\ndata: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+  const result = await new AiPlacementGeneratorService(providers, cfg).generateUniqueExam({
+    studentId,
+    recentStems: [],
+    recentThemeKeys: [],
+    answers: { goal: 'work' },
+  });
+  assert.deepEqual(calls.sort(), [
+    'cloze',
+    'cloze',
+    'double',
+    'grammar',
+    'grammar',
+    'pragmatics_writing',
+    'single',
+    'single',
+  ]);
+  assert.equal(result.provenance, 'ai_live');
+  assert.equal(result.model, 'nvidia/placement-only');
+  assert.equal(result.questions.length, 30);
+  assert.equal(result.writing_tasks.length, 2);
+  assert.equal(result.passages.length, 6);
+  for (const q of presentAiExamForLearner(result, studentId, false, {}).questions) {
+    assert.equal(q.review, undefined);
+    assert.equal('correct_answer' in q, false);
+  }
+});

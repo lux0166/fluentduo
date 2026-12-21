@@ -1033,6 +1033,7 @@ export interface ListeningAudioSynthesisResult {
 }
 
 export interface StructuredJsonRequest<TOutput> extends StructuredJsonTransportParams {
+  placementDeadlineMs?: number | undefined;
   modelTier?: 'deep' | 'fast' | undefined;
   routingHint?: AiRoutingHint | undefined;
   maxRetries?: number | undefined;
@@ -3311,16 +3312,27 @@ export class AiProviderRegistry {
       usage = res.usage;
     } else {
       const apiUrl = cfg.api_url ?? 'https://api.openai.com/v1/chat/completions';
+      const placement =
+        request.placementDeadlineMs !== undefined &&
+        request.routingHint === 'exam_generation' &&
+        isNvidiaNimUrl(apiUrl);
+      const remaining =
+        placement && request.placementDeadlineMs !== undefined
+          ? Math.min(cfg.timeout_ms, request.placementDeadlineMs - Date.now())
+          : cfg.timeout_ms;
+      if (remaining <= 0)
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Placement deadline reached');
       const res = await executeOpenAiStructuredJson({
         apiUrl,
         apiKey,
-        model,
-        fallbackModel: cfg.fallback_model,
+        model: placement ? (this.config.env.AI_PLACEMENT_NIM_MODEL ?? model) : model,
+        fallbackModel: placement ? null : cfg.fallback_model,
         reasoningEffort:
           isOpenRouterUrl(apiUrl) || cfg.reasoning_effort_configured
             ? cfg.reasoning_effort
             : undefined,
-        timeoutMs: cfg.timeout_ms,
+        timeoutMs: remaining,
+        stream: placement,
         fetchFn: fetchImpl,
         dnsLookup: this.dnsLookup,
         maxRetries: request.maxRetries,

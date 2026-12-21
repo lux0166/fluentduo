@@ -277,6 +277,7 @@ const envSchema = z
         .refine((value) => !value.startsWith('REPLACE_'), 'Replace example key')
         .optional(),
     ),
+    AI_PLACEMENT_NIM_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_MODEL: z.string().trim().min(1).max(120).default('fluentduo-fixture-v1'),
     AI_FAST_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
     AI_FAST_API_URL: emptyToUndefined(
