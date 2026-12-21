@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { scrubSensitiveText } from '../../apps/api/src/modules/ai/domain/context-sanitizer';
-import { countEnglishWords } from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
+import {
+  countEnglishWords,
+  expectedAnswersForAiExam,
+} from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
 import type { StructuredJsonTransportParams } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 
 export const models = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'qwen/qwen4-35b-a3b'] as const;
-export const rubric = 'office-dual-v1';
+export const rubric = 'office-dual-v2';
 const task = z.object({
   id: z.enum(['task1', 'task2']),
   prompt_en: z.string().trim().min(15).max(600),
@@ -35,7 +38,7 @@ const criteria = z.strictObject({
   lexical_resource: mark,
   grammar_accuracy: mark,
 });
-const output = z.strictObject({ task1: criteria, task2: criteria });
+
 const codes = criteria.keyof().options;
 const ids = ['task1', 'task2'] as const;
 const scrub = (s: string) =>
@@ -46,6 +49,41 @@ export type Send = (
   model: (typeof models)[number],
   prompt: StructuredJsonTransportParams,
 ) => Promise<{ model: string; parsedContent: unknown }>;
+
+const option = z.enum(['a', 'b', 'c', 'd']);
+const submitted = input.extend({
+  reading: z
+    .array(
+      z.object({
+        id: z.string(),
+        section: item.shape.section,
+        correct_answer: option,
+        selected: option.nullable(),
+      }),
+    )
+    .length(12),
+});
+
+// Stored answers refer to the learner's shuffled options. Convert the key using
+// the official scorer before removing both the keys and the learner's choices.
+export function prepareSubmitted(raw: unknown, allowed: ReadonlySet<string>) {
+  const data = submitted.parse(raw);
+  if (!allowed.has(data.student)) throw Error('Outside scope');
+  const expected = expectedAnswersForAiExam(
+    { generation_id: data.attempt, questions: data.reading },
+    data.student,
+  );
+  const reading = data.reading.map((q, i) => {
+    if (q.id !== 'q' + (15 + i) || q.section !== (i < 8 ? 'reading_single' : 'reading_double'))
+      throw Error('Invalid v2 reading order');
+    return {
+      section: q.section,
+      answered: q.selected !== null,
+      correct: q.selected === expected[q.id],
+    };
+  });
+  return prepare({ ...data, reading }, allowed);
+}
 
 export function prepare(raw: unknown, allowed: ReadonlySet<string>) {
   const data = input.parse(raw);
@@ -77,6 +115,21 @@ export function prepare(raw: unknown, allowed: ReadonlySet<string>) {
 }
 type ReviewInput = ReturnType<typeof prepare>;
 async function writing(data: ReviewInput, model: (typeof models)[number], send: Send) {
+  const boundedCriteria = (id: (typeof ids)[number]) => {
+    const task = data.tasks.find((t) => t.id === id);
+    if (!task) throw Error('Missing task');
+    const point = mark.extend({ source: z.literal([0, ...task.sentences.map((s) => s.id)]) });
+    return z.strictObject({
+      task_achievement: point,
+      coherence: point,
+      lexical_resource: point,
+      grammar_accuracy: point,
+    });
+  };
+  const output = z.strictObject({
+    task1: boundedCriteria('task1'),
+    task2: boundedCriteria('task2'),
+  });
   const reply = await send(model, {
     schemaName: 'placement_writing_v1',
     temperature: 0,
@@ -88,7 +141,13 @@ async function writing(data: ReviewInput, model: (typeof models)[number], send: 
       'Distinguish a mention from an actionable proposal. Missing several essential actions fits 25-50. For coherence repetitive lists fit 25-50. For lexis use of precise workplace terms fits 75 or more. Pervasive missing verbs fit 25 for grammar.',
       'For source cite one distinct relevant numbered sentence per criterion from that task. Use 0 for no evidence. Never reuse a sentence. Do not reproduce the text.',
     ].join('\n'),
-    user: JSON.stringify({ tasks: data.tasks }),
+    user: JSON.stringify({
+      tasks: data.tasks,
+      valid_sentence_ids: data.tasks.map((t) => ({
+        id: t.id,
+        source: [0, ...t.sentences.map((s) => s.id)],
+      })),
+    }),
     jsonSchema: z.toJSONSchema(output, { target: 'draft-7' }),
   });
   if (reply.model !== model) throw Error('Model mismatch');

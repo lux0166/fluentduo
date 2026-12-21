@@ -1,3 +1,10 @@
+import { prepareSubmitted } from '../../scripts/placement-review/review';
+import {
+  expectedAnswersForAiExam,
+  buildFixtureAiExam,
+  pickFreshThemeSeed,
+} from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prepare, review, models, type Send } from '../../scripts/placement-review/review';
@@ -130,4 +137,61 @@ test('use 40/60 weighting, flag a criterion gap even when totals agree, and neve
     assert.equal(r.review, disagree ? 'priority' : 'standard');
     assert.equal(r.requiresTeacher, true);
   }
+});
+
+test('use displayed option keys for all twelve reading rows, without disclosing the key', () => {
+  const exam = buildFixtureAiExam({
+    themeSeed: pickFreshThemeSeed({ goal: 'work' }, [], () => 0),
+    generationId: raw.attempt,
+    generatedAt: new Date().toISOString(),
+  });
+  const keys = expectedAnswersForAiExam(exam, student);
+  const reading = exam.questions
+    .slice(14, 26)
+    .map((q) => ({
+      id: q.id,
+      section: q.section,
+      correct_answer: q.correct_answer,
+      selected: keys[q.id],
+    }));
+  assert.ok(reading.some((q) => q.selected !== q.correct_answer));
+  const perfect = prepareSubmitted({ ...raw, reading }, allowed);
+  assert.equal(perfect.fields.filter((f) => f.correct).length, 12);
+  assert.ok(!JSON.stringify(perfect.fields).includes('correct_answer'));
+  assert.throws(() =>
+    prepareSubmitted({ ...raw, reading: reading.map(() => reading[0]) }, allowed),
+  );
+  assert.throws(() => prepareSubmitted({ ...raw, reading }, new Set()));
+  const partial = prepareSubmitted(
+    {
+      ...raw,
+      reading: reading.map((q, i) =>
+        i === 0
+          ? { ...q, selected: null }
+          : i === 1
+            ? { ...q, selected: q.selected === 'a' ? 'b' : 'a' }
+            : q,
+      ),
+    },
+    allowed,
+  );
+  assert.equal(partial.fields.filter((f) => f.correct).length, 10);
+  assert.equal(partial.fields[0]?.answered, false);
+  assert.equal(partial.fields[1]?.answered, true);
+});
+test('limit each model citation to the sentences of its own task at generation and validation', async () => {
+  let checked = 0;
+  const r = await review(data, async (model, p) => {
+    if (p.schemaName === 'placement_rating') return { model, parsedContent: reading };
+    const schema = JSON.parse(JSON.stringify(p.jsonSchema));
+    for (const t of data.tasks) {
+      const source = schema.properties[t.id].properties.grammar_accuracy.properties.source;
+      assert.deepEqual(source.enum, [0, ...t.sentences.map((s) => s.id)]);
+    }
+    checked++;
+    return { model, parsedContent: result(76) };
+  });
+  assert.equal(checked, 2);
+  assert.equal(r.complete, true);
+  assert.equal(r.review, 'priority');
 });

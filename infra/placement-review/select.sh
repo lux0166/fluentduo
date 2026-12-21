@@ -14,8 +14,8 @@ SELECT jsonb_build_object(
   'student',a.student_id,'attempt',a.ai_exam_snapshot->>'generation_id',
   'revision',a.evidence_revision,'tasks',a.ai_exam_snapshot->'writing_tasks','drafts',a.writing_drafts,
   'reading',(SELECT jsonb_agg(jsonb_build_object(
-    'section',q->>'section','answered',a.responses ? (q->>'id'),
-    'correct',coalesce((a.responses->>(q->>'id'))=(q->>'correct_answer'),false)
+    'id',q->>'id','section',q->>'section','correct_answer',q->>'correct_answer',
+    'selected',a.responses->>(q->>'id')
   ) ORDER BY ord) FROM jsonb_array_elements(a.ai_exam_snapshot->'questions') WITH ORDINALITY AS item(q,ord)
    WHERE q->>'section' IN ('reading_single','reading_double'))
 )

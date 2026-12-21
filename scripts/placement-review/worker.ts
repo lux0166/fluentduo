@@ -4,7 +4,7 @@ import {
   LiveOpenAiCompatibleAdapter,
   AiProviderException,
 } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
-import { prepare, review, type Send } from './review';
+import { prepareSubmitted, review, type Send } from './review';
 import { z } from 'zod';
 
 async function main() {
@@ -14,7 +14,7 @@ async function main() {
   const line = readFileSync(join(runtime, 'input'), 'utf8').trim();
   if (!line) return;
   const student = z.uuid().parse(readFileSync(join(config, 'student'), 'utf8').trim());
-  const data = prepare(JSON.parse(line), new Set([student]));
+  const data = prepareSubmitted(JSON.parse(line), new Set([student]));
   const resultFile = join(state, data.key + '.json');
   if (existsSync(resultFile)) return;
   const key = readFileSync(
