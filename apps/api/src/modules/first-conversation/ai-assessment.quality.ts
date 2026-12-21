@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type {
   AiExamQuestionSnapshot,
@@ -17,11 +18,32 @@ const enFields = new Set([
   'prompt_en',
   'speaking_prompt',
   'options',
+  'topic_en',
+  'agenda_en',
+  'change_en',
   'context_en',
   'facts_en',
   'action_en',
   'sentence',
 ]);
+
+// These fixes apply only to generated prose. Never edit learner writing or
+// grammar distractors, where an incorrect article may be deliberate.
+export function cleanEnglishOption(text: string) {
+  return text.replace(
+    /^([Aa]) (?=(?!one\b|once\b|ouija\b|eu|ewe)(?:[aeio]|upd|urge|unex|upc)[a-z]+\b)/,
+    '$1n ',
+  );
+}
+
+export function cleanVietnamese(text: string) {
+  return text
+    .normalize('NFC')
+    .replace(
+      /(^|[\s,.(])(nhận|gửi|viết|trả lời|xác nhận|đề xuất|giải thích)\s+\2(?=[\s,.)]|$)/giu,
+      '$1$2',
+    );
+}
 
 export function cleanReference(text: string, vi = false) {
   return text.replace(internal, (ref) => {
@@ -282,12 +304,144 @@ export function clozeFromContext(raw: unknown) {
   };
 }
 
+// Derive both documents and the answer key from one timetable. The model
+// supplies the business context only, never the revised times or rooms.
+export const scheduleContext = z.object({
+  topic_en: phrase,
+  topic_vi: phrase,
+  agenda_en: introduction,
+  agenda_vi: introduction,
+  change_en: introduction,
+  change_vi: introduction,
+});
+export function scheduleFromContext(raw: unknown) {
+  const c = scheduleContext.parse(raw);
+  ensureContext(c, [c.agenda_en, c.change_en]);
+  if (
+    Object.values(c).some((text) =>
+      /\d|\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b|thứ (?:hai|ba|tư|năm|sáu|bảy)|chủ nhật/iu.test(
+        text,
+      ),
+    )
+  )
+    throw Error('Calendar facts must come from the schedule');
+  const seed = createHash('sha256')
+    .update(c.agenda_en + c.change_en)
+    .digest();
+  const slot = (i: number, n: number) => seed.readUInt16BE(i * 2) % n;
+  const hour = (n: number) => String(n).padStart(2, '0') + ':00';
+  const start = 8 + slot(0, 3),
+    after = 14 + slot(1, 3);
+  const old = hour(start),
+    current = hour(start + 1 + slot(2, 2)),
+    review = hour(after);
+  const floor = 1 + slot(3, 5);
+  const room = (n: number) => 'Room ' + (floor * 100 + 10 + slot(4, 65) + n);
+  const original = room(0),
+    shared = room(1);
+  const deadline = String(after - 1) + ':' + (slot(5, 2) ? '45' : '30');
+  const docs: AiPassageSnapshot[] = [
+    {
+      id: 'p_double_a',
+      kind: 'double_a',
+      group_key: 'double_1',
+      label: 'Lịch ban đầu',
+      heading: 'Workshop: ' + c.topic_en,
+      body:
+        c.agenda_en +
+        '\n\nWorkshop: ' +
+        old +
+        ', ' +
+        original +
+        '.\nFollow-up review: ' +
+        review +
+        ', ' +
+        shared +
+        '.\nPlease send your notes before the review.',
+      translation_vi:
+        c.agenda_vi +
+        '\n\nHội thảo lúc ' +
+        old +
+        ' tại phòng ' +
+        original.slice(5) +
+        '. Buổi tổng kết lúc ' +
+        review +
+        ' tại phòng ' +
+        shared.slice(5) +
+        '. Vui lòng gửi ghi chú trước buổi tổng kết.',
+    },
+    {
+      id: 'p_double_b',
+      kind: 'double_b',
+      group_key: 'double_1',
+      label: 'Thư cập nhật',
+      heading: 'Revised arrangements: ' + c.topic_en,
+      body:
+        c.change_en +
+        '\n\nThe workshop now starts at ' +
+        current +
+        '. Both sessions will use the room originally reserved for the review. The review time is unchanged. Please send your notes by ' +
+        deadline +
+        '.',
+      translation_vi:
+        c.change_vi +
+        '\n\nHội thảo về ' +
+        c.topic_vi +
+        ' chuyển sang ' +
+        current +
+        '. Cả hai buổi sẽ diễn ra tại phòng đã đặt cho buổi tổng kết. Giờ tổng kết giữ nguyên. Vui lòng gửi ghi chú chậm nhất lúc ' +
+        deadline +
+        '.',
+    },
+  ];
+  const frames: Frame[] = [
+    [
+      'B1',
+      'Updated time',
+      'According to the updated schedule, when does the workshop on ' + c.topic_en + ' start?',
+      [current, old, deadline, review],
+      'là giờ mới trong thư cập nhật. Lịch ban đầu ghi ' + old + '.',
+    ],
+    [
+      'B1',
+      'Unchanged detail',
+      'At what time will the follow-up review take place after the changes?',
+      [review, old, current, deadline],
+      'là giờ tổng kết trong lịch ban đầu. Thư mới xác nhận giờ này không đổi.',
+    ],
+    [
+      'B2',
+      'Cross-reference',
+      'Which room should a participant in the ' + current + ' workshop go to?',
+      [shared, original, room(2), room(3)],
+      'là phòng đã đặt cho buổi tổng kết. Theo thư mới, cả hai buổi đều dùng phòng đó.',
+    ],
+    [
+      'B2',
+      'Sequence of events',
+      'What is the latest submission time for notes ahead of the ' + review + ' session?',
+      [deadline, review, current, old],
+      'là hạn gửi ghi chú trong thư mới, trước buổi tổng kết lúc ' + review + '.',
+    ],
+  ];
+  return {
+    double_passages: docs,
+    reading_double_questions: frames.map((frame, i) => ({
+      ...item(frame, 22 + i, 'p_double_a'),
+      section: 'reading_double' as const,
+    })),
+  };
+}
+
 export function normalizeTaskLength(task: AiWritingTaskItem): AiWritingTaskItem {
   const min = task.id === 'task1' ? 50 : 100,
     max = task.id === 'task1' ? 120 : 220;
   const range = min + '–' + max;
   const clean = (s: string) =>
-    s.replace(/\b\d{2,3}\s*(?:[–—-]|to|đến|and|và)\s*\d{2,3}(?=[\s-]*(?:words?\b|từ))/giu, range);
+    cleanVietnamese(s).replace(
+      /\b\d{2,3}\s*(?:[–—-]|to|đến|and|và)\s*\d{2,3}(?=[\s-]*(?:words?\b|từ))/giu,
+      range,
+    );
   return {
     ...task,
     min_words: min,

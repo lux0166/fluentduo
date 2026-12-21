@@ -11,7 +11,7 @@ import {
 } from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
 import type { AppConfig } from '../../apps/api/src/shared/config/app-config';
 
-test('FD-01: NIM streams five bounded sections and retries only the rejected section', async () => {
+test('FD-01: NIM streams six bounded sections and retries only the rejected section', async () => {
   const studentId = randomUUID();
   const cfg = {
     env: {
@@ -85,24 +85,32 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
         },
       ],
     },
-    single: {
+    single_1: {
       single_passages: f.passages
-        .filter((p) => p.kind === 'single')
-        .map((p, i) => ({
+        .filter((p) => p.id === 'p_single_1')
+        .map((p) => ({
           ...p,
-          translation_vi: (i === 0 ? 'Kế hoạch thứ Năm. ' : 'Báo cáo thứ Sáu. ') + p.translation_vi,
+          translation_vi: 'Kế hoạch thứ Năm. ' + p.translation_vi,
         })),
-      reading_single_questions: f.questions.slice(14, 22),
+      reading_single_questions: f.questions.slice(14, 18),
+    },
+    single_2: {
+      single_passages: f.passages
+        .filter((p) => p.id === 'p_single_2')
+        .map((p) => ({ ...p, translation_vi: 'Báo cáo thứ Sáu. ' + p.translation_vi })),
+      reading_single_questions: f.questions.slice(18, 22),
     },
     double: {
-      double_passages: f.passages
-        .filter((p) => p.kind.startsWith('double'))
-        .map((p, i) => ({
-          ...p,
-          translation_vi:
-            i === 0 ? p.translation_vi : p.translation_vi + ' Lịch họp thứ Sáu giữ nguyên.',
-        })),
-      reading_double_questions: f.questions.slice(22, 26),
+      topic_en: 'packing requirements',
+      topic_vi: 'quy cách đóng gói',
+      agenda_en:
+        'Our warehouse team will compare the latest sample crates and agree on a packing method for the next shipment.',
+      agenda_vi:
+        'Nhóm kho sẽ so sánh các thùng mẫu và thống nhất cách đóng gói cho lô hàng tiếp theo.',
+      change_en:
+        'The buyer needs to inspect the samples before our discussion, so we have adjusted the arrangements for the workshop.',
+      change_vi:
+        'Khách hàng cần kiểm tra hàng mẫu trước khi chúng ta thảo luận nên lịch hội thảo đã thay đổi.',
     },
     pragmatics_writing: {
       pragmatics_questions: f.questions.slice(26).map((q) => ({
@@ -150,7 +158,7 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     const first = calls.filter((x) => x === name).length === 1;
     if (first && name === 'double')
       throw Object.assign(Error('slow response'), { name: 'TimeoutError' });
-    if (first && name === 'single')
+    if (first && name === 'single_1')
       throw Object.assign(Error('socket timed out'), { code: 'ETIMEDOUT' });
     if (first && name === 'cloze') Object.assign(data as object, { messages: [] });
     if (name === 'grammar' && calls.filter((x) => x === name).length <= 2)
@@ -178,12 +186,17 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     'grammar',
     'grammar',
     'pragmatics_writing',
-    'single',
-    'single',
+    'single_1',
+    'single_1',
+    'single_2',
   ]);
   assert.equal(result.provenance, 'ai_live');
   assert.equal(result.model, 'nvidia/placement-only');
   assert.equal(result.questions.length, 30);
+  assert.deepEqual(
+    result.questions.slice(14, 22).map((q) => [q.id, q.passage_id]),
+    Array.from({ length: 8 }, (_, i) => ['q' + (i + 15), i < 4 ? 'p_single_1' : 'p_single_2']),
+  );
   assert.equal(result.writing_tasks[0]?.prompt_en, f.writing_tasks[0]?.prompt_en);
   assert.equal(result.writing_tasks.length, 2);
   assert.equal(result.passages.length, 6);

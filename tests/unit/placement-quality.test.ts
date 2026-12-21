@@ -7,7 +7,10 @@ import {
   cleanReference,
   normalizeTaskLength,
   documentIssue,
+  scheduleFromContext,
   alignWeekdays,
+  cleanEnglishOption,
+  cleanVietnamese,
 } from '../../apps/api/src/modules/first-conversation/ai-assessment.quality';
 import {
   buildFixtureAiExam,
@@ -152,4 +155,55 @@ test('align the one weekday in a translation and reject ambiguous dates', () => 
   assert.equal(alignWeekdays('Scheduled for Friday.', 'Hẹn vào thứ Năm.'), 'Hẹn vào thứ sáu.');
   assert.throws(() => alignWeekdays('Monday to Wednesday.', 'Từ thứ Hai đến thứ Ba.'));
   assert.equal(alignWeekdays('Second floor.', 'Tầng thứ hai.'), 'Tầng thứ hai.');
+});
+
+test('repair a before audible vowels without changing exceptions or valid repetition', () => {
+  assert.equal(
+    cleanEnglishOption('a organic certification stamp'),
+    'an organic certification stamp',
+  );
+  assert.equal(cleanEnglishOption('A updated schedule'), 'An updated schedule');
+  assert.equal(
+    cleanEnglishOption('A useful tip for a one-off event'),
+    'A useful tip for a one-off event',
+  );
+  assert.equal(cleanVietnamese('Nhận nhận khiếu nại của khách.'), 'Nhận khiếu nại của khách.');
+  assert.equal(cleanVietnamese('Họ làm việc song song.'), 'Họ làm việc song song.');
+});
+
+test('the old time cannot be the answer for the updated session', () => {
+  const data = {
+    topic_en: 'packing requirements',
+    topic_vi: 'quy cách đóng gói',
+    agenda_en:
+      'Our warehouse team will compare the latest sample crates and agree on a packing method for the next shipment.',
+    agenda_vi:
+      'Nhóm kho sẽ so sánh các thùng mẫu và thống nhất cách đóng gói cho lô hàng tiếp theo.',
+    change_en:
+      'The buyer needs to inspect the samples before our discussion, so we have adjusted the arrangements for the workshop.',
+    change_vi:
+      'Khách hàng cần kiểm tra hàng mẫu trước khi chúng ta thảo luận nên lịch hội thảo đã thay đổi.',
+  };
+  const d = scheduleFromContext(data);
+  const [a, b] = d.double_passages;
+  assert.ok(a && b);
+  const first = d.reading_double_questions[0];
+  assert.ok(first);
+  assert.match(first.prompt, /updated/);
+  const key = first.options[first.correct_answer];
+  assert.ok(b.body.includes(key) && !a.body.includes(key));
+  assert.ok(b.translation_vi.includes(key));
+  assert.ok(
+    d.reading_double_questions.every(
+      (q) =>
+        new Set(Object.values(q.options)).size === 4 &&
+        q.explanation_vi.includes(q.options[q.correct_answer]),
+    ),
+  );
+  assert.throws(() =>
+    scheduleFromContext({
+      ...data,
+      change_en: 'The workshop will begin at 09:00 on Friday instead and the client will attend.',
+    }),
+  );
 });
