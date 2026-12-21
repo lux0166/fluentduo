@@ -95,6 +95,8 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     const data = structuredClone(parts[name]);
     if (!data) throw Error('Unexpected section ' + name);
     const first = calls.filter((x) => x === name).length === 1;
+    if (first && name === 'double')
+      throw Object.assign(Error('slow response'), { name: 'TimeoutError' });
     if (first && name === 'single')
       throw Object.assign(Error('socket timed out'), { code: 'ETIMEDOUT' });
     if (first && name === 'cloze') {
@@ -124,6 +126,7 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   assert.deepEqual(calls.sort(), [
     'cloze',
     'cloze',
+    'double',
     'double',
     'grammar',
     'grammar',

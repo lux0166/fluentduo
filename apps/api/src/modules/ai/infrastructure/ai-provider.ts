@@ -3318,7 +3318,8 @@ export class AiProviderRegistry {
         isNvidiaNimUrl(apiUrl);
       const remaining =
         placement && request.placementDeadlineMs !== undefined
-          ? Math.min(cfg.timeout_ms, request.placementDeadlineMs - Date.now())
+          ? // Reserve room for a second attempt within the 90s placement deadline.
+            Math.min(42_000, cfg.timeout_ms, request.placementDeadlineMs - Date.now())
           : cfg.timeout_ms;
       if (remaining <= 0)
         throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Placement deadline reached');

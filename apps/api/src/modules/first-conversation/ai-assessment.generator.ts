@@ -1157,13 +1157,15 @@ export class AiPlacementGeneratorService {
     deadlineMs: number,
     minLocalRetryBudgetMs: number,
     invoke: (temperature: number) => Promise<{ data: T; provider: string; model: string }>,
+    allowTimeoutRetry = false,
   ): Promise<{ data: T; provider: string; model: string }> {
     try {
       return await withDeadlineTimeout(invoke(initialTemperature), deadlineMs - Date.now());
     } catch (error) {
       if (
         error instanceof AiProviderException &&
-        (error.code === 'AI_PROVIDER_TIMEOUT' || error.code === 'AI_DISABLED')
+        ((!allowTimeoutRetry && error.code === 'AI_PROVIDER_TIMEOUT') ||
+          error.code === 'AI_DISABLED')
       ) {
         throw error;
       }
@@ -1202,6 +1204,7 @@ export class AiPlacementGeneratorService {
         deadlineMs,
         minLocalRetryBudgetMs,
         request,
+        true,
       ).catch((error: unknown) => {
         // Share a single extra repair across the exam. Never repeat transport failures here.
         const remaining = deadlineMs - Date.now();
@@ -1232,7 +1235,7 @@ export class AiPlacementGeneratorService {
         const result = await this.providers.generateStructuredJson<Part>({
           modelTier: 'deep',
           routingHint: 'exam_generation',
-          maxTokens: 4096,
+          maxTokens: name === 'single' ? 3400 : 2600,
           placementDeadlineMs: deadlineMs,
           maxRetries: 0,
           retryOnTimeout: false,
