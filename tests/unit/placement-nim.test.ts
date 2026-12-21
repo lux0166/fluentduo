@@ -71,10 +71,23 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     },
   };
   const calls: string[] = [];
+  let releaseCloze!: () => void;
+  const grammarStarted = new Promise<void>((resolve) => {
+    releaseCloze = resolve;
+  });
+  let startedWhileWaiting = false;
   const providers = new AiProviderRegistry(cfg, async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     const name = body.response_format.json_schema.name.replace('ai_placement_v2_chunk_', '');
     calls.push(name);
+    if (name === 'grammar') releaseCloze();
+    if (name === 'cloze' && calls.length === 1) {
+      await Promise.race([
+        grammarStarted,
+        new Promise<void>((resolve) => setTimeout(resolve, 300)),
+      ]);
+      startedWhileWaiting = calls.includes('grammar');
+    }
     assert.equal(body.stream, true);
     assert.equal(body.model, 'nvidia/placement-only');
     const data = structuredClone(parts[name]);
@@ -87,7 +100,7 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
       assert.ok(a && b);
       b.options = { ...a.options };
     }
-    if (first && name === 'grammar') {
+    if (name === 'grammar' && calls.filter((x) => x === name).length <= 2) {
       const [question] = (data as { grammar_questions: typeof f.questions }).grammar_questions;
       assert.ok(question);
       question.options.a = question.options.b;
@@ -105,10 +118,12 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     recentThemeKeys: [],
     answers: { goal: 'work' },
   });
+  assert.equal(startedWhileWaiting, true);
   assert.deepEqual(calls.sort(), [
     'cloze',
     'cloze',
     'double',
+    'grammar',
     'grammar',
     'grammar',
     'pragmatics_writing',

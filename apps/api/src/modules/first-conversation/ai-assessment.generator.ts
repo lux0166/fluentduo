@@ -860,7 +860,9 @@ const double = chunkReadingValidatedSchema.pick({
 });
 const nimQuestionSchema = llmQuestionSchema.extend({ subskill: z.string().min(2).max(60) });
 const nimPragmaticsWritingSchema = chunkPragmaticsWritingRequestSchema.extend({
-  pragmatics_questions: z.array(nimQuestionSchema).length(4),
+  pragmatics_questions: z
+    .array(nimQuestionSchema.extend({ context_line: z.string().min(1).max(360) }))
+    .length(4),
   writing_tasks: z.array(llmWritingTaskSchema).length(2),
 });
 const shortSkillInstruction =
@@ -1170,16 +1172,41 @@ export class AiPlacementGeneratorService {
     params: { temperature: number; deadlineMs: number; minLocalRetryBudgetMs: number },
   ) {
     const { deadlineMs, temperature, minLocalRetryBudgetMs } = params;
-    const run = <T>(name: string, request: (t: number) => Promise<GeneratedPart<T>>) => {
+    // A slow passage must not block another section once a different slot is free.
+    const running = new Set<Promise<unknown>>();
+    let extraValidationRetry = true;
+    const run = async <T>(name: string, request: (t: number) => Promise<GeneratedPart<T>>) => {
+      while (running.size >= 3) await Promise.race(running);
       if (deadlineMs <= Date.now())
         throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'Placement deadline reached');
-      return this.runChunkWithLocalRetry(
+      const task = this.runChunkWithLocalRetry(
         name,
-        temperature,
+        Math.min(temperature, 0.55),
         deadlineMs,
         minLocalRetryBudgetMs,
         request,
-      );
+      ).catch((error: unknown) => {
+        // Share a single extra repair across the exam. Never repeat transport failures here.
+        const remaining = deadlineMs - Date.now();
+        if (
+          !extraValidationRetry ||
+          !(error instanceof AiProviderException) ||
+          error.code !== 'AI_INVALID_OUTPUT' ||
+          remaining < minLocalRetryBudgetMs
+        )
+          throw error;
+        extraValidationRetry = false;
+        this.logger.warn(
+          'Retrying invalid placement section ' + name + ' within remaining exam budget',
+        );
+        return withDeadlineTimeout(request(0.35), remaining);
+      });
+      running.add(task);
+      try {
+        return await task;
+      } finally {
+        running.delete(task);
+      }
     };
     const section = <S extends NimSection>(name: S) => {
       const spec = nimSections[name];
@@ -1257,26 +1284,19 @@ export class AiPlacementGeneratorService {
         return { data: result.data, provider: result.provider, model: result.model };
       });
     };
-    // At most three concurrent calls, matching the original generation path.
-    const [english, reading, writing] = await Promise.all([
-      (async () => {
-        const c = await section('cloze');
-        const g = await section('grammar');
-        return { ...g, data: { ...g.data, ...c.data } };
-      })(),
+    const [clozePart, singlePart, doublePart, writing, grammarPart] = await Promise.all([
+      section('cloze'),
       section('single'),
-      (async () => {
-        const d = await section('double');
-        const w = await run('pragmatics_writing', (temp) =>
-          this.generatePragmaticsWritingChunk(shared, temp, deadlineMs),
-        );
-        return { d, w };
-      })(),
+      section('double'),
+      run('pragmatics_writing', (temp) =>
+        this.generatePragmaticsWritingChunk(shared, temp, deadlineMs),
+      ),
+      section('grammar'),
     ]);
     return [
-      english,
-      { ...reading, data: { ...reading.data, ...writing.d.data } },
-      writing.w,
+      { ...grammarPart, data: { ...grammarPart.data, ...clozePart.data } },
+      { ...singlePart, data: { ...singlePart.data, ...doublePart.data } },
+      writing,
     ] as const;
   }
 
