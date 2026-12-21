@@ -53,10 +53,14 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   const parts: Record<string, unknown> = {
     grammar: { theme_label: f.theme_label, grammar_questions: f.questions.slice(0, 8) },
     cloze: {
-      cloze_passages: f.passages
-        .filter((p) => p.kind === 'cloze')
-        .map((p) => ({ ...p, body: p.body.split(/\[[1-3]\]/) })),
-      cloze_questions: f.questions.slice(8, 14),
+      cloze_passages: f.passages.filter((p) => p.kind === 'cloze'),
+      cloze_questions: f.questions
+        .slice(8, 14)
+        .map((q) => ({
+          ...q,
+          sentence:
+            'The specific term ' + q.options[q.correct_answer] + ' belongs here in the report.',
+        })),
     },
     single: {
       single_passages: f.passages.filter((p) => p.kind === 'single'),
@@ -102,7 +106,8 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     if (first && name === 'cloze') {
       const [a, b] = (data as { cloze_questions: typeof f.questions }).cloze_questions;
       assert.ok(a && b);
-      b.options = { ...a.options };
+      Object.assign(a, { sentence: 'Vietnamese: ' + a.options[a.correct_answer] + ' Bản dịch.' });
+      Object.assign(b, { sentence: 'This sentence does not contain the keyed expression.' });
     }
     if (name === 'grammar' && calls.filter((x) => x === name).length <= 2) {
       const [question] = (data as { grammar_questions: typeof f.questions }).grammar_questions;
@@ -141,8 +146,10 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   assert.equal(result.writing_tasks.length, 2);
   assert.equal(result.passages.length, 6);
   for (const passage of result.passages.filter((p) => p.kind === 'cloze')) {
-    const original = f.passages.find((p) => p.id === passage.id);
-    assert.equal(passage.body, original?.body);
+    assert.equal(
+      passage.body,
+      [1, 2, 3].map((i) => 'The specific term [' + i + '] belongs here in the report.').join(' '),
+    );
   }
   for (const q of presentAiExamForLearner(result, studentId, false, {}).questions) {
     assert.equal(q.review, undefined);

@@ -867,25 +867,58 @@ const nimPragmaticsWritingSchema = chunkPragmaticsWritingRequestSchema.extend({
 });
 const shortSkillInstruction =
   'For subskill use a short skill label of 2 to 4 words, at most 60 characters.';
-// Produce blank numbers deterministically. Each boundary is a missing word, in question order.
+// Derive each gap from the keyed phrase in a complete sentence. Never expose a
+// translation or add blank numbers between unrelated fragments.
 const nimClozeSchema = z.object({
+  cloze_questions: z
+    .array(
+      nimQuestionSchema
+        .pick({
+          cefr: true,
+          subskill: true,
+          options: true,
+          correct_answer: true,
+          explanation_vi: true,
+        })
+        .extend({ sentence: z.string().trim().min(20).max(600) }),
+    )
+    .length(6),
   cloze_passages: z
-    .array(llmPassageSchema.extend({ body: z.array(z.string().trim().min(1)).length(4) }))
+    .array(llmPassageSchema.pick({ label: true, heading: true, translation_vi: true }))
     .length(2),
-  cloze_questions: z.array(nimQuestionSchema).length(6),
 });
 function normalizeNimCloze(raw: unknown): unknown {
   const parsed = nimClozeSchema.safeParse(raw);
   if (!parsed.success) return null;
-  return normalizeUseOfEnglishChunk({
-    ...parsed.data,
-    cloze_passages: parsed.data.cloze_passages.map((p) => ({
-      ...p,
-      body: p.body.reduce(
-        (text, part, i) => text + ' [' + i + ']' + (/^[.,;:!?]/.test(part) ? '' : ' ') + part,
-      ),
-    })),
-  });
+  const passages = parsed.data.cloze_passages.map((p, i) => ({
+    ...p,
+    id: 'p_cloze_' + (i + 1),
+    body: '',
+  }));
+  const questions = [];
+  for (const [i, { sentence, ...q }] of parsed.data.cloze_questions.entries()) {
+    const p = passages[Math.floor(i / 3)];
+    const key = q.options[q.correct_answer].trim();
+    const text = sentence.replaceAll('**', '');
+    if (
+      !p ||
+      !key ||
+      /[\u00c0-\u024f\u1e00-\u1eff]/u.test(text) ||
+      /Vietnamese|translation_vi|_{2,}|\[\d+\]/i.test(text)
+    )
+      return null;
+    const pos = text.toLowerCase().indexOf(key.toLowerCase());
+    const end = pos + key.length;
+    if (pos < 0 || /[a-z0-9]/i.test(text.charAt(pos - 1) + text.charAt(end))) return null;
+    const gap = '[' + ((i % 3) + 1) + ']';
+    p.body += (p.body ? ' ' : '') + text.slice(0, pos) + gap + text.slice(end);
+    questions.push({
+      ...q,
+      passage_id: p.id,
+      prompt: 'Choose the best option for blank ' + gap + '.',
+    });
+  }
+  return normalizeUseOfEnglishChunk({ cloze_passages: passages, cloze_questions: questions });
 }
 const nimSections = {
   grammar: {
@@ -903,7 +936,7 @@ const nimSections = {
     validate: cloze,
     normalize: normalizeNimCloze,
     instructions:
-      'Write two distinct English cloze texts p_cloze_1 and p_cloze_2, each 90–120 words. For EACH text omit three words. Return body as FOUR consecutive string fragments. The system inserts blanks [1], [2], [3] BETWEEN fragments. Never put markers or underscores inside the fragments. Example body: ["The call starts", "noon. We need", "finish the report", "the call begins."]. Write 3 questions per text (q9..q11 then q12..q14), section cloze, matching each passage_id and missing word in order. Vary the tested points across both texts (verb form, preposition, modifier, connector, adjective, noun). Never reuse a set of options. Prompt example: Choose the best option for blank [1].',
+      'Write six complete English sentences. Each must include its correct option verbatim as a separate word or phrase exactly once. Do NOT insert gaps, underscores, numbers or translations into the sentence. The server removes the correct option. Sentences 1–3 form one coherent workplace message, 4–6 a different message. Each sentence should contain 20–30 words. Use a different language point and set of choices each time. Supply two matching passage headings, labels and Vietnamese translations separately.',
   },
   single: {
     schema: z.object({
