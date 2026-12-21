@@ -206,11 +206,26 @@ async function isolated<T>(call: () => Promise<T>) {
 export async function review(data: ReviewInput, send: Send) {
   const enough = data.tasks.every((t) => t.words >= 15);
   // Never feed one call's response to another. Limit in-flight requests to two.
+  const pending = new Set<Promise<unknown>>();
+  async function schedule<T>(call: () => Promise<T>) {
+    while (pending.size >= 2) await Promise.race(pending);
+    const task = isolated(call);
+    pending.add(task);
+    try {
+      return await task;
+    } finally {
+      pending.delete(task);
+    }
+  }
+  const drafts = models.map((model) =>
+    enough ? schedule(() => writing(data, model, send)) : null,
+  );
+  const readings = models.map((model) => schedule(() => reading(data, model, send)));
   const [a, b] = await Promise.all(
-    models.map(async (model) => ({
+    models.map(async (model, i) => ({
       model,
-      writing: enough ? await isolated(() => writing(data, model, send)) : null,
-      reading: await isolated(() => reading(data, model, send)),
+      writing: (await drafts[i]) ?? null,
+      reading: (await readings[i]) ?? null,
     })),
   );
   if (!a || !b) throw Error('Missing model');

@@ -26,17 +26,24 @@ async function main() {
   const claim = join(state, data.key + '.started');
   if (existsSync(claim)) return;
   closeSync(openSync(claim, 'wx', 0o600));
+  // Leave 12 seconds for startup and persistence in the 110-second service window.
+  const deadline = Date.now() + 98_000;
+  const signal = AbortSignal.timeout(98_000);
   const send: Send = async (model, prompt) => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw Error('Review deadline exceeded');
     const adapter = new LiveOpenAiCompatibleAdapter(
       'https://integrate.api.nvidia.com/v1/chat/completions',
       key,
       model,
-      // Writing and reading run sequentially per model. Leave 12 seconds
-      // for startup and persistence within the 110-second service timeout.
-      prompt.schemaName === 'placement_writing_v1' ? 62_000 : 36_000,
-      fetch,
+      remaining,
+      (url, init) =>
+        fetch(url, {
+          ...init,
+          signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+        }),
       undefined,
-      { maxRetries: 0, requireExactModel: true },
+      { maxRetries: 0, requireExactModel: true, stream: model.startsWith('qwen/') },
     );
     const start = Date.now();
     let status = 'ok';

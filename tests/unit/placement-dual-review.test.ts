@@ -1,3 +1,4 @@
+import { parseOpenAiSsePayload } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { prepareSubmitted } from '../../scripts/placement-review/review';
 import {
   expectedAnswersForAiExam,
@@ -192,4 +193,61 @@ test('limit each model citation to the sentences of its own task at generation a
   assert.equal(checked, 2);
   assert.equal(r.complete, true);
   assert.equal(r.review, 'priority');
+});
+
+test('verified streaming rejects aliases, provider errors, malformed chunks and unfinished responses', () => {
+  const frame = (name: string, reason: string | null = null) =>
+    'data: ' +
+    JSON.stringify({
+      model: name,
+      choices: [{ index: 0, delta: { content: reason ? '' : '{}' }, finish_reason: reason }],
+    }) +
+    '\n\n';
+  const id = models[1],
+    text = frame(id),
+    stop = frame(id, 'stop'),
+    done = 'data: [DONE]\n\n';
+  assert.equal(parseOpenAiSsePayload(text + stop + done, id).content, '{}');
+  for (const s of [
+    frame('alias') + stop + done,
+    text + frame('alias', 'stop') + done,
+    text + stop,
+    text + done,
+    text + frame(id, 'length') + done,
+    'data: {bad}\n' + text + stop + done,
+    text + 'data: {"error":{}}\n' + stop + done,
+    text + stop + done + text,
+  ]) {
+    assert.throws(() => parseOpenAiSsePayload(s, id), { code: 'AI_INVALID_OUTPUT' });
+  }
+  assert.equal(parseOpenAiSsePayload('data: invalid\n' + text).content, '{}');
+});
+test('a slow writing response does not block the second reading request, at most two calls in flight', async () => {
+  let concurrent = 0,
+    peak = 0,
+    startedBeforeCompletion = false,
+    finished = false;
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const r = await review(data, async (model, p) => {
+    concurrent++;
+    peak = Math.max(peak, concurrent);
+    if (model === models[1] && p.schemaName === 'placement_writing_v1') {
+      const timer = setTimeout(release, 100);
+      await wait;
+      clearTimeout(timer);
+      finished = true;
+    }
+    if (model === models[1] && p.schemaName === 'placement_rating') {
+      startedBeforeCompletion = !finished;
+      release();
+    }
+    concurrent--;
+    return { model, parsedContent: p.schemaName === 'placement_rating' ? reading : result(82) };
+  });
+  assert.equal(r.complete, true);
+  assert.equal(peak, 2);
+  assert.ok(startedBeforeCompletion);
 });
