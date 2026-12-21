@@ -86,6 +86,7 @@ test('FD-01: NIM streams six bounded sections and retries only the rejected sect
       ],
     },
     single_1: {
+      heading_en: 'Shipping instruments to a distribution centre',
       context_en:
         'We have a shipment of medical instruments to prepare for the new distribution centre. Please follow the revised checklist.',
       context_vi:
@@ -98,6 +99,7 @@ test('FD-01: NIM streams six bounded sections and retries only the rejected sect
       ],
     },
     single_2: {
+      heading_en: 'Regional conference registration and catering',
       context_en:
         'Please use the new registration system for our regional conference. Each member of the team has a specific role.',
       context_vi:

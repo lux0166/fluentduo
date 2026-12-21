@@ -14,6 +14,7 @@ const enFields = new Set([
   'prompt',
   'body',
   'heading',
+  'heading_en',
   'context_line',
   'prompt_en',
   'speaking_prompt',
@@ -314,6 +315,7 @@ export function clozeFromContext(raw: unknown) {
 // Generate a different workplace scenario for each text. Assemble explicit
 // facts and questions together so neither the addressee nor a motive is guessed.
 export const readingContext = z.object({
+  heading_en: phrase,
   context_en: introduction,
   context_vi: introduction,
   tasks: z.array(message.pick({ action_en: true, action_vi: true })).length(4),
@@ -368,16 +370,17 @@ export function readingFromContext(raw: unknown, index: 1 | 2) {
     number,
   ];
   const intro = alignWeekdays(data.context_en, data.context_vi);
-  const list = names.map((name, i) => name + ' will ' + english[i] + '.').join(' ');
+  const taskLabel = (i: number) => '“' + english[i] + '”';
+  const list = names.map((name, i) => name + ' — ' + english[i]).join('\n');
   const listVi = names.map((name, i) => name + ' sẽ ' + vietnamese[i] + '.').join(' ');
   let frames: Frame[], body: string, vi: string;
   if (index === 1) {
     body =
       'Dear team,\n\n' +
       data.context_en +
-      '\n\nPlease complete the following steps in order. ' +
+      '\n\nPlease complete the following steps in order.\n' +
       list +
-      ' Wait for the previous step to finish before starting your own. If ' +
+      '\n\nWait for the previous step to finish before starting your own. If ' +
       names[d] +
       ' is away, ' +
       names[a] +
@@ -396,28 +399,28 @@ export function readingFromContext(raw: unknown, index: 1 | 2) {
       [
         'A2',
         'Responsibility',
-        'Who is normally assigned to ' + english[b] + '?',
+        'Who normally handles ' + taskLabel(b) + '?',
         owners(b),
         'là người được giao nhiệm vụ ' + vietnamese[b] + '.',
       ],
       [
         'A2',
         'Task details',
-        'Which task is assigned to ' + names[c] + ' in the regular plan?',
+        'What is ' + names[c] + ' assigned to do?',
         actions(c),
         'là nhiệm vụ của ' + names[c] + ' trong thư.',
       ],
       [
         'B1',
         'Sequence',
-        'Whose work must be finished immediately before the team can ' + english[2] + '?',
+        'Whose step comes just before ' + taskLabel(2) + '?',
         owners(1),
         'thực hiện bước thứ hai, ngay trước bước ' + vietnamese[2] + '.',
       ],
       [
         'B1',
         'Substitution',
-        'If ' + names[d] + ' is absent, who will ' + english[d] + '?',
+        'If ' + names[d] + ' is away, who covers ' + taskLabel(d) + '?',
         owners(a),
         'được chỉ định làm thay công việc này nếu ' + names[d] + ' vắng mặt.',
       ],
@@ -425,7 +428,7 @@ export function readingFromContext(raw: unknown, index: 1 | 2) {
   } else {
     body =
       data.context_en +
-      '\n\nRegular responsibilities: ' +
+      '\n\nRegular responsibilities:\n' +
       list +
       '\n\nTemporary changes: During training, ' +
       names[a] +
@@ -453,18 +456,14 @@ export function readingFromContext(raw: unknown, index: 1 | 2) {
       [
         'B1',
         'Temporary cover',
-        'Who takes responsibility for the task to ' +
-          english[b] +
-          ' while ' +
-          names[b] +
-          ' is on leave?',
+        'Who covers ' + taskLabel(b) + ' during ' + names[b] + '’s absence?',
         owners(d),
         'kiêm nhiệm phần việc của ' + names[b] + ' trong thời gian tập huấn.',
       ],
       [
         'B2',
         'Exchange of duties',
-        'Which task will ' + names[a] + ' take over from ' + names[c] + ' during training?',
+        'Which duty passes from ' + names[c] + ' to ' + names[a] + '?',
         actions(c),
         'là việc thường ngày của ' +
           names[c] +
@@ -475,14 +474,14 @@ export function readingFromContext(raw: unknown, index: 1 | 2) {
       [
         'B2',
         'Continuity',
-        'Who will still ' + english[d] + ' while also covering a colleague?',
+        'Who keeps ' + taskLabel(d) + ' while covering for ' + names[b] + '?',
         owners(d),
         'vẫn phụ trách nhiệm vụ này khi làm thay cho ' + names[b] + '.',
       ],
       [
         'B2',
         'End of exception',
-        'Once training is over, who will again ' + english[a] + '?',
+        'Who resumes ' + taskLabel(a) + ' after training?',
         owners(a),
         'trở lại nhiệm vụ ' + vietnamese[a] + ' khi kết thúc tập huấn.',
       ],
@@ -493,7 +492,7 @@ export function readingFromContext(raw: unknown, index: 1 | 2) {
     id,
     kind: 'single',
     label: 'Bài đọc ' + index,
-    heading: index === 1 ? 'Team instructions' : 'Temporary assignments',
+    heading: data.heading_en,
     body,
     translation_vi: vi,
   };
@@ -606,21 +605,21 @@ export function scheduleFromContext(raw: unknown) {
     [
       'B1',
       'Unchanged detail',
-      'At what time will the follow-up review take place after the changes?',
+      'When is the follow-up review for ' + c.topic_en + '?',
       [review, old, current, deadline],
       'là giờ tổng kết trong lịch ban đầu. Thư mới xác nhận giờ này không đổi.',
     ],
     [
       'B2',
       'Cross-reference',
-      'Which room should a participant in the ' + current + ' workshop go to?',
+      'Which room replaces ' + original + ' for the workshop?',
       [shared, original, room(2), room(3)],
       'là phòng đã đặt cho buổi tổng kết. Theo thư mới, cả hai buổi đều dùng phòng đó.',
     ],
     [
       'B2',
       'Sequence of events',
-      'What is the latest submission time for notes ahead of the ' + review + ' session?',
+      'When are notes due for the ' + review + ' review?',
       [deadline, review, current, old],
       'là hạn gửi ghi chú trong thư mới, trước buổi tổng kết lúc ' + review + '.',
     ],

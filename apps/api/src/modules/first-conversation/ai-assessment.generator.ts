@@ -905,7 +905,7 @@ function singleReadingSection(index: 1 | 2) {
     instructions:
       'Write ' +
       genre +
-      '. Start with context_en: two original English sentences, 25 to 35 words in total, explaining the work and why it matters to our team. Do not mention people, schedules, locations, times or dates. For each task give a different concrete action_en as a lowercase English base verb phrase that fits after "will", 5 to 10 words, no punctuation. Translate context_en and action_en into natural Vietnamese in the corresponding _vi fields.',
+      '. Use a unique descriptive English heading_en of 5 to 9 words identifying the specific project. Start with context_en: two original English sentences, 25 to 35 words in total, explaining the work and why it matters to our team. Do not mention people, schedules, locations, times or dates. For each task give a different concrete action_en as a lowercase English base verb phrase that fits after "will", 5 to 10 words, including articles before singular countable nouns, no punctuation. Translate context_en and action_en into natural Vietnamese in the corresponding _vi fields.',
   };
 }
 const nimSections = {

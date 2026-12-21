@@ -213,6 +213,7 @@ test('the old time cannot be the answer for the updated session', () => {
 test('each single reading answer comes from the stated duties and explicit coverage rules', () => {
   for (const i of [1, 2] as const) {
     const input = {
+      heading_en: 'Shipping instruments to a distribution centre',
       context_en:
         'We have a shipment of medical instruments to prepare for the new distribution centre. Please follow the revised checklist.',
       context_vi:
