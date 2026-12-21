@@ -279,9 +279,9 @@ export function PceCompetencyVisualizer({
           aria-label={`Lộ trình CEFR từ ${entryCefr} đến ${targetCefr}`}
         >
           <div className="pce-viz-head">
-            <span className="pce-viz-title">Thang chuẩn CEFR</span>
+            <span className="pce-viz-title">Mức CEFR tham khảo</span>
             <span className="pce-cefr-delta">
-              Ngưỡng {targetCefr} · {spider.targetScore}%
+              Mốc nội bộ {targetCefr} · {spider.targetScore}%
             </span>
           </div>
           <ol className="pce-cefr-steps">

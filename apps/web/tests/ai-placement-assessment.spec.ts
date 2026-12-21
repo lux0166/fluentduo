@@ -1180,11 +1180,9 @@ test('AI Placement v2 full flow: clean onboarding, 5-Part gateway, 30 MCQ (Part 
     .poll(() => Boolean(submittedDraftsPayload?.task1 && submittedDraftsPayload?.task2))
     .toBe(true);
   await expect(page.getByTestId('ai-results-view')).toBeVisible();
-  await expect(page.getByTestId('ai-grading-provenance')).toHaveText(
-    'Đã chấm trắc nghiệm · Chờ chấm bài Viết',
-  );
+  await expect(page.getByTestId('ai-grading-provenance')).toHaveText('Chờ chấm bài viết');
 
-  await page.getByRole('button', { name: 'Chấm lại bài viết bằng AI' }).first().click();
+  await page.getByRole('button', { name: 'Chấm lại bài viết' }).first().click();
   await expect.poll(() => retryCalls).toBe(1);
   await expect(page.getByTestId('ai-grading-provenance')).toHaveText('Đã chấm xong');
   await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100 · B2');
@@ -1196,6 +1194,22 @@ test('AI Placement v2 full flow: clean onboarding, 5-Part gateway, 30 MCQ (Part 
   expect(resultsBodyText.toLowerCase()).not.toContain('độc nhất');
   expect(resultsBodyText).not.toContain('Alex · Gia sư AI');
 
+  const practice = page.getByRole('region', { name: 'Bài vận dụng' });
+  await practice.getByRole('button', { name: /Làm thử/ }).click();
+  await practice.getByRole('radio').nth(1).check();
+  await practice.getByRole('combobox').selectOption('0');
+  await practice.getByRole('button', { name: 'Kiểm tra đáp án' }).click();
+  await expect(practice.getByRole('status')).toContainText('Đáp án đúng. Xem lại căn cứ.');
+  await practice.getByRole('button', { name: 'Đổi tình huống' }).click();
+  await practice.getByRole('radio').first().check();
+  await practice.getByRole('combobox').selectOption('0');
+  await practice.getByRole('textbox').fill('The order meets the deadline.');
+  await practice.getByRole('button', { name: 'Kiểm tra đáp án' }).click();
+  await expect(practice.getByRole('status')).toContainText('Đúng cả đáp án và căn cứ');
+  await expectNoOverflowAtViewports(page, [1440, 768, 390, 320]);
+  await practice.getByRole('button', { name: /Thu gọn/ }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100 · B2');
   // Verify dual writing breakdown switcher (Tổng hợp / Task 1 / Task 2) & submitted drafts
   const writingTabs = page.getByTestId('ai-writing-result-tabs');
   await expect(writingTabs).toBeVisible();
@@ -1205,14 +1219,14 @@ test('AI Placement v2 full flow: clean onboarding, 5-Part gateway, 30 MCQ (Part 
   await expect(page.getByTestId('ai-writing-corrections')).toContainText(
     'enables teams to prevent costly forecasting errors',
   );
-  await writingTabs.getByRole('tab', { name: 'Task 1 (40%)' }).click();
+  await writingTabs.getByRole('tab', { name: 'Bài 1 (40%)' }).click();
   await expect(page.getByTestId('ai-writing-score-badge')).toContainText('81/100 · B2');
-  await writingTabs.getByRole('tab', { name: 'Task 2 (60%)' }).click();
+  await writingTabs.getByRole('tab', { name: 'Bài 2 (60%)' }).click();
   await expect(page.getByTestId('ai-writing-score-badge')).toContainText('86/100 · C1');
 
   await page.getByRole('button', { name: /Bài viết đã nộp/ }).click();
-  await expect(page.getByTestId('ai-submitted-drafts')).toContainText('Task 1 (54 từ)');
-  await expect(page.getByTestId('ai-submitted-drafts')).toContainText('Task 2 (106 từ)');
+  await expect(page.getByTestId('ai-submitted-drafts')).toContainText('Bài 1 (54 từ)');
+  await expect(page.getByTestId('ai-submitted-drafts')).toContainText('Bài 2 (106 từ)');
 
   expect(await countNavyElements(page, '.aw-shell, .aw-shell *')).toBe(0);
   expect(await countHeavyFontNodes(page, 'ai-results-view')).toBe(0);

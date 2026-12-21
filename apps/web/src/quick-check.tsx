@@ -909,7 +909,7 @@ export function QuickCheckPage({
           : phase === 'listening'
             ? 'Bài Nghe'
             : isAiUnique
-              ? 'Phiếu kết quả đánh giá'
+              ? 'Kết quả đầu vào'
               : 'Kết quả đánh giá';
   function update(body: QuickCheckUpdate) {
     const timeoutMs =

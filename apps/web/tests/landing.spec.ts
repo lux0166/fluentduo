@@ -195,6 +195,40 @@ test('the public landing works without requesting protected data and reflects li
   expect(errors).toEqual([]);
 });
 
+test('landing loads only the matching hero image and keeps workspace CSS off the initial route', async ({
+  page,
+}) => {
+  await stubPublicLandingApis(page);
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    await page.locator('.hero-media img').evaluate((image: HTMLImageElement) => image.decode());
+    const resources = await page.evaluate(() => {
+      const entries = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      return {
+        images: entries
+          .map((entry) => new URL(entry.name).pathname)
+          .filter((path) => path.startsWith('/images/landing-journey/learner-notes')),
+        workspaceStyles: Array.from(document.styleSheets)
+          .filter((sheet) =>
+            Array.from(sheet.cssRules).some((rule) =>
+              /\.aw-shell\b|\.pce-roadmap\b|\.teacher-workspace \.status-scheduled\b|html\[data-admin-theme=/.test(
+                rule.cssText,
+              ),
+            ),
+          )
+          .map((sheet) => sheet.href),
+      };
+    });
+    expect(resources.images).toEqual([
+      width === 390
+        ? '/images/landing-journey/learner-notes-mobile.webp'
+        : '/images/landing-journey/learner-notes.webp',
+    ]);
+    expect(resources.workspaceStyles).toEqual([]);
+  }
+});
+
 test('landing controls remain usable at all requested widths', async ({ page }) => {
   await stubPublicLandingApis(page);
   await page.goto('/');

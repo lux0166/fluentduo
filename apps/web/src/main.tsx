@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { flushSync } from 'react-dom';
+import { flushSync, preload } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import '@fontsource/be-vietnam-pro/vietnamese-400.css';
@@ -23,15 +23,17 @@ import './design-system.css';
 import './tailwind.css';
 import './styles.css';
 import './motion.css';
-import './teacher-workspace.css';
-import './admin/admin.css';
-import './assessment-workspace.css';
 import { App, preloadLanding } from './app';
+import { landingHero } from './landing-hero';
 import { initializeMotion } from './motion';
 
 initializeMotion();
-if (location.pathname === '/' || location.pathname === '/index.html')
+if (location.pathname === '/' || location.pathname === '/index.html') {
+  // Fetch the same image as <picture> while the landing module is still loading.
+  const src = matchMedia(landingHero.media).matches ? landingHero.mobile : landingHero.desktop;
+  preload(src, { as: 'image', fetchPriority: 'high' });
   await preloadLanding().catch(() => undefined);
+}
 const root = document.getElementById('root');
 if (root) {
   const appRoot = createRoot(root);
