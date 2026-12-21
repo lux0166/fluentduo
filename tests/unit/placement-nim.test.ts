@@ -52,28 +52,64 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     generatedAt: new Date().toISOString(),
   });
   const parts: Record<string, unknown> = {
-    grammar: { theme_label: f.theme_label, grammar_questions: f.questions.slice(0, 8) },
+    grammar: {
+      theme_label: 'Hội thảo kỹ thuật',
+      facts_en: [
+        'the designs meet current standards',
+        'the coordinator can attend the meeting',
+        'the shop has enough supplies',
+        'the bags arrived on Tuesday',
+        'the driver can meet the deadline',
+        'the mechanic is back at work',
+        'the supplier needs a revised order',
+        'the machine needs an overhaul',
+      ],
+    },
     cloze: {
-      cloze_passages: f.passages.filter((p) => p.kind === 'cloze'),
-      cloze_questions: f.questions.slice(8, 14).map((q, i) => ({
-        ...q,
-        sentence:
-          'The specific term ' +
-          (i % 3 === 0 ? '______' : q.options[q.correct_answer]) +
-          ' belongs here in the report.',
-      })),
+      messages: [
+        {
+          context_en:
+            'Several large shipments of refrigerated fruit are waiting at the terminal, and a new delivery plan is needed before trucks can leave.',
+          context_vi:
+            'Một số lô trái cây đông lạnh đang chờ tại cảng và cần có kế hoạch giao hàng mới trước khi xe tải khởi hành.',
+          action_en: 'update the shipping schedule',
+          action_vi: 'cập nhật lịch vận chuyển',
+        },
+        {
+          context_en:
+            'Staff have been unable to access the employee directory or the central booking system since they arrived at work this morning.',
+          context_vi:
+            'Từ lúc đến văn phòng sáng nay, nhân viên không thể truy cập danh bạ nội bộ hoặc hệ thống đặt chỗ chung.',
+          action_en: 'contact the support desk',
+          action_vi: 'liên hệ bộ phận hỗ trợ',
+        },
+      ],
     },
     single: {
-      single_passages: f.passages.filter((p) => p.kind === 'single'),
+      single_passages: f.passages
+        .filter((p) => p.kind === 'single')
+        .map((p, i) => ({
+          ...p,
+          translation_vi: (i === 0 ? 'Kế hoạch thứ Năm. ' : 'Báo cáo thứ Sáu. ') + p.translation_vi,
+        })),
       reading_single_questions: f.questions.slice(14, 22),
     },
     double: {
-      double_passages: f.passages.filter((p) => p.kind.startsWith('double')),
+      double_passages: f.passages
+        .filter((p) => p.kind.startsWith('double'))
+        .map((p, i) => ({
+          ...p,
+          translation_vi:
+            i === 0 ? p.translation_vi : p.translation_vi + ' Lịch họp thứ Sáu giữ nguyên.',
+        })),
       reading_double_questions: f.questions.slice(22, 26),
     },
     pragmatics_writing: {
-      pragmatics_questions: f.questions.slice(26),
-      writing_tasks: f.writing_tasks,
+      pragmatics_questions: f.questions.slice(26).map((q) => ({
+        ...q,
+        explanation_vi: q.explanation_vi.replace(/phương án A/gi, 'cách trả lời này'),
+      })),
+      writing_tasks: [...f.writing_tasks].reverse(),
       speaking_prompt: f.speaking_prompt,
     },
   };
@@ -96,6 +132,17 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
       startedWhileWaiting = calls.includes('grammar');
     }
     assert.equal(body.stream, true);
+    const patterns = new Set<string>();
+    JSON.stringify(body.response_format, (key, value: unknown) => {
+      if (key === 'pattern' && typeof value === 'string') patterns.add(value);
+      return value;
+    });
+    assert.equal(patterns.size, 1);
+    for (const pattern of patterns) {
+      assert.doesNotMatch(pattern, /\[.*\[/);
+      assert.match('Công việc – 9:00', new RegExp(pattern, 'u'));
+      assert.doesNotMatch('Bài설关于', new RegExp(pattern, 'u'));
+    }
     assert.doesNotMatch(JSON.stringify(body.messages), /previous learner item/);
     assert.equal(body.model, 'nvidia/placement-only');
     const data = structuredClone(parts[name]);
@@ -105,17 +152,9 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
       throw Object.assign(Error('slow response'), { name: 'TimeoutError' });
     if (first && name === 'single')
       throw Object.assign(Error('socket timed out'), { code: 'ETIMEDOUT' });
-    if (first && name === 'cloze') {
-      const [a, b] = (data as { cloze_questions: typeof f.questions }).cloze_questions;
-      assert.ok(a && b);
-      Object.assign(a, { sentence: 'Vietnamese: ' + a.options[a.correct_answer] + ' Bản dịch.' });
-      Object.assign(b, { sentence: 'This sentence does not contain the keyed expression.' });
-    }
-    if (name === 'grammar' && calls.filter((x) => x === name).length <= 2) {
-      const [question] = (data as { grammar_questions: typeof f.questions }).grammar_questions;
-      assert.ok(question);
-      question.options.a = question.options.b;
-    }
+    if (first && name === 'cloze') Object.assign(data as object, { messages: [] });
+    if (name === 'grammar' && calls.filter((x) => x === name).length <= 2)
+      Object.assign(data as object, { theme_label: 'Tiếng Hàn 설' });
     const event = JSON.stringify({
       choices: [{ delta: { content: JSON.stringify(data) }, finish_reason: 'stop' }],
     });
@@ -145,13 +184,11 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   assert.equal(result.provenance, 'ai_live');
   assert.equal(result.model, 'nvidia/placement-only');
   assert.equal(result.questions.length, 30);
+  assert.equal(result.writing_tasks[0]?.prompt_en, f.writing_tasks[0]?.prompt_en);
   assert.equal(result.writing_tasks.length, 2);
   assert.equal(result.passages.length, 6);
   for (const passage of result.passages.filter((p) => p.kind === 'cloze')) {
-    assert.equal(
-      passage.body,
-      [1, 2, 3].map((i) => 'The specific term [' + i + '] belongs here in the report.').join(' '),
-    );
+    assert.deepEqual(passage.body.match(/\[\d\]/g), ['[1]', '[2]', '[3]']);
   }
   for (const q of presentAiExamForLearner(result, studentId, false, {}).questions) {
     assert.equal(q.review, undefined);
