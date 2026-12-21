@@ -5,6 +5,7 @@ import { AiProviderRegistry } from '../../apps/api/src/modules/ai/infrastructure
 import { AiPlacementGeneratorService } from '../../apps/api/src/modules/first-conversation/ai-assessment.generator';
 import {
   buildFixtureAiExam,
+  extractSnapshotStems,
   pickFreshThemeSeed,
   presentAiExamForLearner,
 } from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
@@ -95,6 +96,7 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
       startedWhileWaiting = calls.includes('grammar');
     }
     assert.equal(body.stream, true);
+    assert.doesNotMatch(JSON.stringify(body.messages), /previous learner item/);
     assert.equal(body.model, 'nvidia/placement-only');
     const data = structuredClone(parts[name]);
     if (!data) throw Error('Unexpected section ' + name);
@@ -123,7 +125,7 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
   });
   const result = await new AiPlacementGeneratorService(providers, cfg).generateUniqueExam({
     studentId,
-    recentStems: [],
+    recentStems: ['previous learner item retained only for server-side checks'],
     recentThemeKeys: [],
     answers: { goal: 'work' },
   });
@@ -155,4 +157,16 @@ test('FD-01: NIM streams five bounded sections and retries only the rejected sec
     assert.equal(q.review, undefined);
     assert.equal('correct_answer' in q, false);
   }
+
+  // Omitting old text from the prompt must not allow a repeated exam through.
+  const repeat = new AiPlacementGeneratorService(providers, cfg);
+  await assert.rejects(
+    repeat.generateUniqueExam({
+      studentId,
+      recentThemeKeys: [],
+      recentStems: extractSnapshotStems(result),
+      answers: { goal: 'work' },
+    }),
+    { code: 'AI_ASSESSMENT_UNAVAILABLE' },
+  );
 });
