@@ -146,14 +146,12 @@ test('use displayed option keys for all twelve reading rows, without disclosing 
     generatedAt: new Date().toISOString(),
   });
   const keys = expectedAnswersForAiExam(exam, student);
-  const reading = exam.questions
-    .slice(14, 26)
-    .map((q) => ({
-      id: q.id,
-      section: q.section,
-      correct_answer: q.correct_answer,
-      selected: keys[q.id],
-    }));
+  const reading = exam.questions.slice(14, 26).map((q) => ({
+    id: q.id,
+    section: q.section,
+    correct_answer: q.correct_answer,
+    selected: keys[q.id],
+  }));
   assert.ok(reading.some((q) => q.selected !== q.correct_answer));
   const perfect = prepareSubmitted({ ...raw, reading }, allowed);
   assert.equal(perfect.fields.filter((f) => f.correct).length, 12);
