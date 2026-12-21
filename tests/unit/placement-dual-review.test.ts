@@ -1,0 +1,253 @@
+import { parseOpenAiSsePayload } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import { prepareSubmitted } from '../../scripts/placement-review/review';
+import {
+  expectedAnswersForAiExam,
+  buildFixtureAiExam,
+  pickFreshThemeSeed,
+} from '../../apps/api/src/modules/first-conversation/ai-assessment.policy';
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { prepare, review, models, type Send } from '../../scripts/placement-review/review';
+
+const student = '811a9de0-015d-4da4-91c4-8d489df2b27d';
+const allowed = new Set([student]);
+const draft =
+  'Please contact test@example.invalid to check our progress. We can deliver the report on Friday. The team will review it before then. Could you please confirm the new time? ';
+const raw = {
+  student,
+  attempt: 'caec54ca-e8cb-4244-904c-b373a9246754',
+  revision: 2,
+  tasks: ['task1', 'task2'].map((id) => ({
+    id,
+    prompt_en: 'Reply with an updated schedule.',
+    min_words: 30,
+    max_words: 160,
+  })),
+  drafts: {
+    task1:
+      draft +
+      'Thank you for coordinating this change with the entire team before the release on Friday afternoon.',
+    task2: draft.repeat(3),
+  },
+  reading: Array.from({ length: 12 }, (_, i) => ({
+    section: i < 8 ? 'reading_single' : 'reading_double',
+    answered: true,
+    correct: i !== 2,
+  })),
+  official: 92,
+};
+const data = prepare(raw, allowed);
+function result(base: number) {
+  const criteria = {
+    task_achievement: { score: base, source: 1 },
+    coherence: { score: base, source: 2 },
+    lexical_resource: { score: base, source: 3 },
+    grammar_accuracy: { score: base, source: 4 },
+  };
+  return { task1: criteria, task2: criteria };
+}
+const reading = { prediction: 'pass', evidence_ids: ['r1', 'r3'] };
+test('scope and draft changes invalidate the prior review', () => {
+  assert.throws(() => prepare(raw, new Set()));
+  assert.throws(() => prepare({ ...raw, tasks: [raw.tasks[0], raw.tasks[0]] }, allowed));
+  assert.throws(() => prepare({ ...raw, reading: [] }, allowed));
+  assert.notEqual(data.key, prepare({ ...raw, revision: 3 }, allowed).key);
+  assert.notEqual(
+    data.key,
+    prepare({ ...raw, drafts: { ...raw.drafts, task2: 'A new draft.' } }, allowed).key,
+  );
+});
+test('both raters get identical isolated inputs, never identity, prior scores or the other rating', async () => {
+  const prompts: string[] = [];
+  const send: Send = async (model, prompt) => {
+    const text = prompt.user;
+    assert.ok(
+      !text.includes('example.invalid') && !text.includes(student) && !text.includes('official'),
+    );
+    if (prompt.schemaName === 'placement_rating') {
+      assert.ok(!text.includes('report'));
+      return { model, parsedContent: reading };
+    }
+    prompts.push(text);
+    assert.ok(!text.includes('correct'));
+    return { model, parsedContent: result(model === models[0] ? 80 : 70) };
+  };
+  const r = await review(data, send);
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0], prompts[1]);
+  assert.equal(r.complete, true);
+  assert.equal(r.gap, 10);
+  assert.equal(r.review, 'priority');
+  assert.equal(r.readingAgreement, true);
+  assert.ok((r.missingSources ?? 0) > 0);
+  assert.ok(!JSON.stringify(r).includes('report'));
+});
+test('reject model aliases, mismatched citations and transport failure without averaging', async () => {
+  for (const fail of ['alias', 'citation', 'network']) {
+    const r = await review(data, async (model, p) => {
+      if (model === models[0])
+        return { model, parsedContent: p.schemaName === 'placement_rating' ? reading : result(78) };
+      if (fail === 'network') throw Error('provider');
+      const invalid = result(82);
+      if (fail === 'citation') invalid.task1.coherence.source = 999;
+      return {
+        model: fail === 'alias' ? models[0] : model,
+        parsedContent:
+          p.schemaName === 'placement_rating' ? { ...reading, evidence_ids: ['r42'] } : invalid,
+      };
+    });
+    assert.equal(r.complete, false);
+    assert.equal(r.models[0]?.writing?.score, 78);
+    assert.equal(r.models[1]?.reading, null);
+    assert.equal(r.gap, null);
+    assert.ok(r.requiresTeacher && !r.officialScoreChanged);
+  }
+});
+test('unscorable drafts skip writing without suppressing reading', async () => {
+  let calls = 0;
+  const r = await review(
+    prepare({ ...raw, drafts: { task1: '', task2: draft } }, allowed),
+    async (model, p) => {
+      calls++;
+      assert.equal(p.schemaName, 'placement_rating');
+      return { model, parsedContent: reading };
+    },
+  );
+  assert.equal(calls, 2);
+  assert.equal(r.complete, false);
+  assert.equal(r.review, 'priority');
+});
+test('use 40/60 weighting, flag a criterion gap even when totals agree, and never confirm placement', async () => {
+  const long =
+    'The team will send the updated schedule by tomorrow morning for your approval. Please review our plan and confirm the deadline before Friday afternoon. If travel is difficult, we can arrange a remote session to cover the proposed changes. We would also appreciate a contact for the logistics team so that we can send the updated agenda before the next available meeting and share the attached report with them.';
+  const clean = prepare({ ...raw, drafts: { task1: long, task2: long } }, allowed);
+  for (const disagree of [false, true]) {
+    const r = await review(clean, async (model, p) => {
+      if (p.schemaName === 'placement_rating') return { model, parsedContent: reading };
+      const marks = { task1: result(70).task1, task2: result(80).task2 };
+      if (disagree && model === models[1]) {
+        marks.task1.coherence.score = 90;
+        marks.task1.lexical_resource.score = 50;
+      }
+      return { model, parsedContent: marks };
+    });
+    assert.equal(r.models[0]?.writing?.score, 76);
+    assert.equal(r.gap, 0);
+    assert.equal(r.missingSources, 0);
+    assert.equal(r.review, disagree ? 'priority' : 'standard');
+    assert.equal(r.requiresTeacher, true);
+  }
+});
+
+test('use displayed option keys for all twelve reading rows, without disclosing the key', () => {
+  const exam = buildFixtureAiExam({
+    themeSeed: pickFreshThemeSeed({ goal: 'work' }, [], () => 0),
+    generationId: raw.attempt,
+    generatedAt: new Date().toISOString(),
+  });
+  const keys = expectedAnswersForAiExam(exam, student);
+  const reading = exam.questions.slice(14, 26).map((q) => ({
+    id: q.id,
+    section: q.section,
+    correct_answer: q.correct_answer,
+    selected: keys[q.id],
+  }));
+  assert.ok(reading.some((q) => q.selected !== q.correct_answer));
+  const perfect = prepareSubmitted({ ...raw, reading }, allowed);
+  assert.equal(perfect.fields.filter((f) => f.correct).length, 12);
+  assert.ok(!JSON.stringify(perfect.fields).includes('correct_answer'));
+  assert.throws(() =>
+    prepareSubmitted({ ...raw, reading: reading.map(() => reading[0]) }, allowed),
+  );
+  assert.throws(() => prepareSubmitted({ ...raw, reading }, new Set()));
+  const partial = prepareSubmitted(
+    {
+      ...raw,
+      reading: reading.map((q, i) =>
+        i === 0
+          ? { ...q, selected: null }
+          : i === 1
+            ? { ...q, selected: q.selected === 'a' ? 'b' : 'a' }
+            : q,
+      ),
+    },
+    allowed,
+  );
+  assert.equal(partial.fields.filter((f) => f.correct).length, 10);
+  assert.equal(partial.fields[0]?.answered, false);
+  assert.equal(partial.fields[1]?.answered, true);
+});
+test('limit each model citation to the sentences of its own task at generation and validation', async () => {
+  let checked = 0;
+  const r = await review(data, async (model, p) => {
+    if (p.schemaName === 'placement_rating') return { model, parsedContent: reading };
+    const schema = JSON.parse(JSON.stringify(p.jsonSchema));
+    for (const t of data.tasks) {
+      const source = schema.properties[t.id].properties.grammar_accuracy.properties.source;
+      assert.deepEqual(source.enum, [0, ...t.sentences.map((s) => s.id)]);
+    }
+    checked++;
+    return { model, parsedContent: result(76) };
+  });
+  assert.equal(checked, 2);
+  assert.equal(r.complete, true);
+  assert.equal(r.review, 'priority');
+});
+
+test('verified streaming rejects aliases, provider errors, malformed chunks and unfinished responses', () => {
+  const frame = (name: string, reason: string | null = null) =>
+    'data: ' +
+    JSON.stringify({
+      model: name,
+      choices: [{ index: 0, delta: { content: reason ? '' : '{}' }, finish_reason: reason }],
+    }) +
+    '\n\n';
+  const id = models[1],
+    text = frame(id),
+    stop = frame(id, 'stop'),
+    done = 'data: [DONE]\n\n';
+  assert.equal(parseOpenAiSsePayload(text + stop + done, id).content, '{}');
+  for (const s of [
+    frame('alias') + stop + done,
+    text + frame('alias', 'stop') + done,
+    text + stop,
+    text + done,
+    text + frame(id, 'length') + done,
+    'data: {bad}\n' + text + stop + done,
+    text + 'data: {"error":{}}\n' + stop + done,
+    text + stop + done + text,
+  ]) {
+    assert.throws(() => parseOpenAiSsePayload(s, id), { code: 'AI_INVALID_OUTPUT' });
+  }
+  assert.equal(parseOpenAiSsePayload('data: invalid\n' + text).content, '{}');
+});
+test('a slow writing response does not block the second reading request, at most two calls in flight', async () => {
+  let concurrent = 0,
+    peak = 0,
+    startedBeforeCompletion = false,
+    finished = false;
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const r = await review(data, async (model, p) => {
+    concurrent++;
+    peak = Math.max(peak, concurrent);
+    if (model === models[1] && p.schemaName === 'placement_writing_v1') {
+      const timer = setTimeout(release, 100);
+      await wait;
+      clearTimeout(timer);
+      finished = true;
+    }
+    if (model === models[1] && p.schemaName === 'placement_rating') {
+      startedBeforeCompletion = !finished;
+      release();
+    }
+    concurrent--;
+    return { model, parsedContent: p.schemaName === 'placement_rating' ? reading : result(82) };
+  });
+  assert.equal(r.complete, true);
+  assert.equal(peak, 2);
+  assert.ok(startedBeforeCompletion);
+});

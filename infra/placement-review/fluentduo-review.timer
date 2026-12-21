@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for a submitted QA assessment
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

@@ -1188,7 +1188,10 @@ function optionPermutationForAiQuestion(
 }
 
 export function expectedAnswersForAiExam(
-  snapshot: AiExamSnapshot,
+  snapshot: {
+    generation_id: string;
+    questions: readonly { id: string; correct_answer: AiOptionKey }[];
+  },
   studentId: string,
 ): Record<string, AiOptionKey> {
   const expected: Record<string, AiOptionKey> = {};
