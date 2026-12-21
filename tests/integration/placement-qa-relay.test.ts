@@ -95,7 +95,7 @@ for (const mode of [
         throw Error('no route');
       if (mode === 'revoked') await consent(false);
       if (mode === 'pair' && prompt.schemaName === 'placement_writing_v1')
-        assert.match(prompt.system, /office-writing-qa-v2/);
+        assert.match(prompt.system, /office-writing-qa-v3\.1/);
       const c = {
         score: model.startsWith('nvidia/') ? 54 : mode === 'criterion_gap' ? 54 : 42,
         note_vi: 'Có ví dụ trong bài.',
@@ -248,6 +248,14 @@ for (const mode of [
     if (mode === 'pair') {
       assert.equal((await score())?.score, 54);
       assert.equal((await worker.qaComparison(id))?.difference, 12);
+      const saved = await ctx.db.query(
+        "select ai_evaluation->'writing' as writing from first_conversation_assessments where active_attempt_id=$1",
+        [id],
+      );
+      const text = JSON.stringify(saved.rows[0]?.writing);
+      assert.doesNotMatch(text, /Có ví dụ trong bài|Hãy làm rõ mốc|Hãy nêu rõ thời gian/);
+      assert.match(text, /Chưa xác minh/);
+      assert.equal((await worker.qaComparison(id))?.missingExcerpts, 16);
       assert.equal(ratings.rowCount, 2);
       await run();
       assert.equal(calls.length, 4);

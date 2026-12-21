@@ -1,3 +1,4 @@
+import { missingExcerpt } from './placement-qa-evidence';
 import { scoreRevision } from './placement-qa-comparator';
 import type { StructuredJsonTransportParams } from '../ai/infrastructure/ai-provider';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -17,6 +18,9 @@ function scores({ model, writing }: Pick<Grade, 'model' | 'writing'>) {
     score: writing.score,
     tasks: writing.tasks?.map((t) => ({
       id: t.task_id,
+      missing: t.criteria
+        ? Object.values(t.criteria).filter((c) => c.note_vi === missingExcerpt).length
+        : 0,
       score: t.score,
       criteria:
         t.criteria &&
@@ -45,12 +49,14 @@ export class PlacementQaRelay {
       return null;
     const primary = scores({ model: a.model, writing: a.writing });
     const difference = Math.abs(a.writing.score - b.score);
+    let missingExcerpts = 0;
     let maxCriterionGap = 0;
     for (const task of primary.tasks ?? []) {
       const other = b.tasks?.find((t) => t.id === task.id);
       if (!other) return null;
       if (task.score === null && other.score === null) continue;
       if (!task.criteria || !other.criteria) return null;
+      missingExcerpts += task.missing + other.missing;
       for (const [key, value] of Object.entries(task.criteria)) {
         const secondary = other.criteria[key];
         if (secondary == null) return null;
@@ -61,8 +67,10 @@ export class PlacementQaRelay {
     return {
       primary,
       maxCriterionGap,
+      missingExcerpts,
       requiresTeacher: true,
-      review: difference >= 10 || maxCriterionGap >= 20 ? 'priority' : 'standard',
+      review:
+        missingExcerpts > 0 || difference >= 10 || maxCriterionGap >= 20 ? 'priority' : 'standard',
       secondary: b,
       difference,
     };
