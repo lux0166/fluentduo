@@ -429,6 +429,13 @@ export function StudentRoadmapContent({
   }
 
   if (variant === 'assessment') {
+    const weekly = plan?.weekly_cadence?.sessions_per_week;
+    const lessons = outlinedModules.reduce(
+      (total, item) => total + (item.estimated_lessons ?? 0),
+      0,
+    );
+    const overCapacity = plan?.total_weeks && weekly && lessons > plan.total_weeks * weekly;
+
     return (
       <section
         className="pce-roadmap"
@@ -445,9 +452,16 @@ export function StudentRoadmapContent({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[color:var(--aw-muted)] tabular-nums">
-              {plan?.total_weeks ? <span>Dự kiến {plan.total_weeks} tuần</span> : null}
-              {plan?.weekly_cadence?.sessions_per_week ? (
-                <span>· {plan.weekly_cadence.sessions_per_week} buổi/tuần</span>
+              {overCapacity ? (
+                <span>Cần xác nhận lịch học với giáo viên</span>
+              ) : plan?.total_weeks ? (
+                <span>Dự kiến {plan.total_weeks} tuần</span>
+              ) : null}
+              {!overCapacity && weekly ? (
+                <span>
+                  {plan?.total_weeks ? '· ' : ''}
+                  {weekly} buổi/tuần
+                </span>
               ) : null}
             </div>
           </div>
@@ -463,14 +477,12 @@ export function StudentRoadmapContent({
             <div className="pce-diagnostic-notes">
               {hasEstimatedSkills && (
                 <p className="pce-note-item">
-                  Kỹ năng chưa đo trực tiếp trong bài đánh giá đầu vào sẽ được giáo viên xác nhận ở
-                  buổi học thử 1–1.
+                  Giáo viên sẽ kiểm tra các kỹ năng còn lại trong buổi học 1–1 đầu tiên.
                 </p>
               )}
               {hasLevelSpread && (
                 <p className="pce-note-item">
-                  Trình độ chung {framework.entry_cefr} tính trên toàn bài; từng kỹ năng có thể cao
-                  hoặc thấp hơn.
+                  Mức {framework.entry_cefr} là ước tính chung. Từng kỹ năng có thể khác nhau.
                 </p>
               )}
             </div>

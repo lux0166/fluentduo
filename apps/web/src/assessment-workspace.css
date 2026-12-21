@@ -3375,7 +3375,6 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
 
 .aw-trf-band-wrap {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
   min-inline-size: 0;
@@ -3927,9 +3926,9 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   font-weight: 400;
 }
 .aw-practice-body {
-  padding: 0 1.25rem 1.25rem;
+  padding: 0.625rem 1.25rem 1.25rem;
 }
-.aw-practice-hint {
+.aw-practice .aw-practice-hint {
   color: var(--aw-muted);
   margin: 0 0 1rem;
 }
@@ -3953,6 +3952,9 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
 }
 .aw-practice li + li {
   margin-top: 0.75rem;
+}
+.aw-practice form {
+  display: block;
 }
 .aw-practice form,
 .aw-practice fieldset {
@@ -4008,7 +4010,7 @@ html[data-learner-theme='dark'] body:has(.aw-shell) {
   margin-top: 1rem;
   padding-top: 1rem;
 }
-.aw-practice-outcome p {
+.aw-practice .aw-practice-outcome p {
   margin: 0.35rem 0;
 }
 .aw-practice-actions {

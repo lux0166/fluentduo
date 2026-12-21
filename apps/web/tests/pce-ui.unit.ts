@@ -1403,6 +1403,19 @@ test('StudentRoadmapContent variant="bento" renders pure 1-screen pricing frame 
   assert.ok(assessmentHtml.includes('data-count="'));
   assert.ok(assessmentHtml.includes('pce-module-code'));
   assert.ok(assessmentHtml.includes('Hồ sơ năng lực'));
+  assert.ok(assessmentHtml.includes('Dự kiến 10 tuần'));
+  const shortPlan = structuredClone(SAMPLE_ROADMAP);
+  assert.ok(shortPlan.framework);
+  shortPlan.framework.roadmap = { ...shortPlan.framework.roadmap, total_weeks: 1 };
+  const shortHtml = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(StudentRoadmapContent, { roadmap: shortPlan, variant: 'assessment' }),
+    ),
+  );
+  assert.ok(shortHtml.includes('Cần xác nhận lịch học với giáo viên'));
+  assert.ok(!shortHtml.includes('Dự kiến 1 tuần'));
   assert.ok(assessmentHtml.includes('Lộ trình dự kiến theo chặng'));
 
   const pceCss = readFileSync(

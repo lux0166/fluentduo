@@ -375,7 +375,6 @@ export function AiResultsView({
               </div>
               <div className="aw-trf-kpi">
                 <span className="aw-trf-kpi-label">Bài viết</span>
-
                 <span className="aw-trf-kpi-value">
                   {evaluation.writing.status === 'scored' && evaluation.writing.score !== null
                     ? `${evaluation.writing.score}/100`
@@ -594,7 +593,7 @@ export function AiResultsView({
                       </h3>
                       <span className="text-xs text-[color:var(--aw-muted)]" role="status">
                         {grade
-                          ? 'Đã chấm phần Nói.'
+                          ? 'Đã chấm phần nói.'
                           : pending
                             ? 'Đang xử lý bản ghi…'
                             : session.speaking_status === 'failed'
@@ -603,7 +602,7 @@ export function AiResultsView({
                                 ? 'Bản ghi chưa đủ dữ liệu.'
                                 : speakingLiveEnabled
                                   ? 'Bạn có thể ghi âm ngay hoặc nói trực tiếp trong buổi học 1–1.'
-                                  : 'Phần Nói sẽ được đánh giá trực tiếp trong buổi 1–1.'}
+                                  : 'Giáo viên sẽ đánh giá kỹ năng nói trong buổi học 1–1.'}
                       </span>
                     </div>
                   </div>
@@ -632,7 +631,7 @@ export function AiResultsView({
                   !session.consent_matches_mode ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-xs text-[color:var(--aw-muted)]">
-                        Cần xác nhận đồng ý gửi bản ghi âm để chấm Nói.
+                        Để chấm phần nói, bạn cần đồng ý gửi bản ghi âm.
                       </span>
                       <button
                         type="button"
@@ -670,7 +669,7 @@ export function AiResultsView({
 
             <section
               className="aw-trf-panel"
-              aria-label="Chi tiết đánh giá bài Viết"
+              aria-label="Điểm và nhận xét bài viết"
               data-testid="ai-writing-evaluation-card"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[color:var(--aw-border)] pb-3">
@@ -703,7 +702,7 @@ export function AiResultsView({
                 <div
                   className="aw-trf-task-tabs"
                   role="tablist"
-                  aria-label="Chọn bài Viết để xem chi tiết"
+                  aria-label="Chọn bài viết"
                   data-testid="ai-writing-result-tabs"
                 >
                   {(['overview', 'task1', 'task2'] as const).map((id) => {
@@ -817,17 +816,19 @@ export function AiResultsView({
                   <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-text)]">
                     {feedbackText(displayedWritingFeedback)}
                   </p>
-                  {displayedWritingStatus === 'pending_ai_retry' && onRetryGrading && (
-                    <button
-                      type="button"
-                      className="journey-button button-outline quick-check-fit"
-                      disabled={busy || retryingGrading}
-                      onClick={onRetryGrading}
-                    >
-                      <IconRefresh size={14} stroke={1.8} aria-hidden="true" />
-                      <span>{retryingGrading ? 'Đang chấm lại…' : 'Chấm lại bài viết'}</span>
-                    </button>
-                  )}
+                  {!isFallbackGrading &&
+                    displayedWritingStatus === 'pending_ai_retry' &&
+                    onRetryGrading && (
+                      <button
+                        type="button"
+                        className="journey-button button-outline quick-check-fit"
+                        disabled={busy || retryingGrading}
+                        onClick={onRetryGrading}
+                      >
+                        <IconRefresh size={14} stroke={1.8} aria-hidden="true" />
+                        <span>{retryingGrading ? 'Đang chấm lại…' : 'Chấm lại bài viết'}</span>
+                      </button>
+                    )}
                 </div>
               )}
 

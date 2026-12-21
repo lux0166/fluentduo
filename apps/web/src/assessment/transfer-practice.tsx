@@ -54,15 +54,15 @@ export function TransferPractice({ focus }: Props) {
   const [checked, setChecked] = useState(false);
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
   const trigger = useRef<HTMLButtonElement>(null);
-  const x = exercises[index] ?? exercises[0];
-  const right = answer === String(x.action);
-  const supported = reason === String(x.source);
+  const exercise = exercises[index] ?? exercises[0];
+  const right = answer === String(exercise.action);
+  const supported = reason === String(exercise.source);
   const summary = [
-    x.title,
-    ...x.lines,
-    x.prompt,
-    x.choices[Number(answer)],
-    'Căn cứ đã chọn: ' + x.evidence[Number(reason)],
+    exercise.title,
+    ...exercise.lines,
+    exercise.prompt,
+    exercise.choices[Number(answer)],
+    'Căn cứ đã chọn: ' + exercise.evidence[Number(reason)],
     note.trim(),
   ]
     .filter(Boolean)
@@ -88,7 +88,7 @@ export function TransferPractice({ focus }: Props) {
       >
         <span>
           <span className="aw-practice-label">Luyện thêm</span>
-          <span>{x.title}</span>
+          <span>{exercise.title}</span>
         </span>
         <span>
           {open ? 'Thu gọn' : checked ? 'Xem lại' : 'Làm thử'}
@@ -97,14 +97,12 @@ export function TransferPractice({ focus }: Props) {
       </button>
       <div hidden={!open} id="aw-practice-body">
         <div className="aw-practice-body">
-          <p className="aw-practice-hint">
-            Bài luyện không tính điểm. Câu trả lời chỉ giữ đến khi bạn rời mục Tổng quan.
-          </p>
+          <p className="aw-practice-hint">Không tính điểm. Rời mục Tổng quan sẽ xóa câu trả lời.</p>
           <div className="aw-practice-columns">
             <div>
               <h3 className="aw-trf-section-title">Thông báo</h3>
               <ol lang="en">
-                {x.lines.map((line) => (
+                {exercise.lines.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ol>
@@ -116,8 +114,8 @@ export function TransferPractice({ focus }: Props) {
               }}
             >
               <fieldset disabled={checked}>
-                <legend>{x.prompt}</legend>
-                {x.choices.map((option, i) => (
+                <legend>{exercise.prompt}</legend>
+                {exercise.choices.map((option, i) => (
                   <label key={option}>
                     <input
                       type="radio"
@@ -140,7 +138,7 @@ export function TransferPractice({ focus }: Props) {
                   onChange={(e) => setReason(e.target.value)}
                 >
                   <option value="">Chọn căn cứ</option>
-                  {x.evidence.map((v, i) => (
+                  {exercise.evidence.map((v, i) => (
                     <option value={i} key={v}>
                       {v}
                     </option>
@@ -154,7 +152,7 @@ export function TransferPractice({ focus }: Props) {
                   rows={2}
                   maxLength={400}
                   value={note}
-                  placeholder={x.example}
+                  placeholder={exercise.example}
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
@@ -178,8 +176,8 @@ export function TransferPractice({ focus }: Props) {
                       ? 'Căn cứ đúng. Xem lại đáp án.'
                       : 'Xem lại thông báo'}
                 </h3>
-                <p>{x.why}</p>
-                <p>{note.trim() ? 'Bạn có thể gửi lời giải thích cho giáo viên góp ý.' : x.tip}</p>
+                <p>{exercise.why}</p>
+                <p>{note.trim() ? 'Sao chép bài làm để gửi giáo viên góp ý.' : exercise.tip}</p>
               </div>
               <div className="aw-practice-actions">
                 <button type="button" className="journey-button button-primary" onClick={change}>

@@ -547,6 +547,7 @@ export function compactChipLabel(label: string): string {
   const trimmed = label.trim();
   if (!trimmed) return '';
   const compact = trimmed
+    .replace(/trắc nghiệm objective/gi, 'trắc nghiệm')
     .replace(/\s*\((?!\d+%?\)|Part\s*\d+\))[^)]+\)/giu, '')
     .replace(/\s+/g, ' ')
     .replace(/[\s·•—–\-:,;]+$/u, '')
