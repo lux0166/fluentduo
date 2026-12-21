@@ -55,7 +55,7 @@ test('derive cloze gaps and keys together, without putting a conjunction before 
     messages: [
       {
         context_en:
-          'Several large shipments of refrigerated fruit are waiting at the terminal, and a new delivery plan is needed before trucks can leave.',
+          'Several large shipments of refrigerated fruit are waiting at the terminal, and a new delivery plan is needed before trucks can leave',
         context_vi:
           'Một số lô trái cây đông lạnh đang chờ tại cảng và cần có kế hoạch giao hàng mới trước khi xe tải khởi hành.',
         action_en: 'update the shipping schedule.',
@@ -78,6 +78,7 @@ test('derive cloze gaps and keys together, without putting a conjunction before 
     assert.deepEqual(p.body.match(/\[\d\]/g), ['[1]', '[2]', '[3]']);
     assert.equal(languageIssue(p), null);
     assert.ok(!p.body.includes('..'));
+    if (!i) assert.match(p.body, /leave\. I am/);
     assert.ok(p.body.startsWith(i ? 'Staff' : 'Several'));
   }
 });

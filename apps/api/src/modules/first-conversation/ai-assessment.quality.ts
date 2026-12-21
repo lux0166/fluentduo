@@ -101,7 +101,8 @@ const introduction = z
   .trim()
   .min(45)
   .max(360)
-  .refine((value) => /^[^_[\]{}<>\n]+[.!?]$/u.test(value));
+  .refine((value) => /^[^_[\]{}<>\n]+$/u.test(value))
+  .transform((value) => (/[.!?]$/u.test(value) ? value : value + '.'));
 const message = z.object({
   context_en: introduction,
   context_vi: introduction,

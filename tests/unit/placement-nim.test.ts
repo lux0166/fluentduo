@@ -190,6 +190,10 @@ test('FD-01: NIM streams six bounded sections and retries only the rejected sect
     'single_1',
     'single_2',
   ]);
+  assert.deepEqual(
+    result.passages.filter((p) => p.kind === 'single').map((p) => p.label),
+    ['Bài đọc 1', 'Bài đọc 2'],
+  );
   assert.equal(result.provenance, 'ai_live');
   assert.equal(result.model, 'nvidia/placement-only');
   assert.equal(result.questions.length, 30);
