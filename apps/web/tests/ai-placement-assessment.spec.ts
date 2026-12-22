@@ -1419,7 +1419,26 @@ test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot a
         json: { available: true, step: 'completed', offer_pending: false, answers: {}, version: 4 },
       });
     if (path === '/student/pce/roadmap')
-      return route.fulfill({ json: { framework: null, modules: [], packages: [], notice: null } });
+      return route.fulfill({
+        json: {
+          framework: {
+            id: generationIdV2,
+            status: 'draft_preview',
+            assessment_mode: 'ai_unique',
+            entry_cefr: 'B2',
+            target_cefr: 'C1',
+            learner_profile: {
+              skill_scores: { reading: 94, writing: null },
+              skill_cefr: { reading: 'C1' },
+              estimated_skills: ['listening', 'speaking', 'writing'],
+            },
+            roadmap: {},
+          },
+          modules: [],
+          packages: [],
+          notice: null,
+        },
+      });
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
   await page.goto('/student/bat-dau/danh-gia');
@@ -1433,6 +1452,9 @@ test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot a
   await page.reload();
   const retry = page.getByRole('button', { name: 'Thử chấm lại bài viết' });
   await expect(page.getByText('Đã nhận bài viết, đang chờ chấm')).toBeVisible();
+  const profile = page.getByTestId('pce-student-roadmap');
+  const writingRow = profile.locator('.pce-bar-row').filter({ hasText: 'Viết' });
+  await expect(writingRow).toContainText('Chờ chấm');
   await expect(retry).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoOverflowAtViewports(page, [390, 320]);
@@ -1450,6 +1472,24 @@ test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot a
   await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100', {
     timeout: 9000,
   });
+  await expect(writingRow).toContainText('84/100');
+  await expect(writingRow).toContainText('B2');
+  await expect(profile.locator('svg[aria-label]')).toHaveAttribute('aria-label', /Viết 84\/100/);
+  await expect(page.getByText('Câu đọc hiểu đúng', { exact: true })).toBeVisible();
+  await expect(profile.getByText('Chỉ số Đọc tổng hợp', { exact: true })).toBeVisible();
+  await profile.getByText('Chỉ số Đọc tổng hợp', { exact: true }).click();
+  await expect(profile).toContainText('35% đọc văn bản đơn');
+  await expect(profile.locator('.pce-bar-row').filter({ hasText: 'Đọc' })).toContainText('94/100');
+  await expectNoOverflowAtViewports(page, [1440, 768, 390, 320]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  if (process.env.PLACEMENT_SCREENSHOTS) {
+    await profile.screenshot({
+      path: process.env.PLACEMENT_SCREENSHOTS + '/assessment-profile.png',
+      animations: 'disabled',
+    });
+  }
+  await page.reload();
+  await expect(writingRow).toContainText('84/100');
   expect(actions).not.toContain('retry_ai_grading');
   grading = 'retryable';
   await page.reload();
@@ -1461,6 +1501,7 @@ test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot a
   await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100', {
     timeout: 9000,
   });
+  await expect(writingRow).toContainText('84/100');
   const done = reads;
   await page.waitForTimeout(3000);
   expect(reads).toBe(done);

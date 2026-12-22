@@ -64,12 +64,16 @@ export function PceCompetencyVisualizer({
   targetCefr,
   hideFootnote = false,
   compact = false,
+  assessment = false,
+  writingPending = false,
 }: {
   profile: PceLearnerProfile | null;
   entryCefr: PceCefrBand;
   targetCefr: PceCefrBand;
   hideFootnote?: boolean | undefined;
   compact?: boolean | undefined;
+  assessment?: boolean;
+  writingPending?: boolean;
 }) {
   const spider = buildPceSpiderModel(profile, entryCefr, targetCefr);
   const skillBars = buildPceSkillBars(profile, entryCefr, targetCefr);
@@ -108,11 +112,14 @@ export function PceCompetencyVisualizer({
   const entryRank = Math.max(0, CEFR_SCALE_ORDER.indexOf(entryCefr));
   const targetRank = Math.max(entryRank, CEFR_SCALE_ORDER.indexOf(targetCefr));
 
+  const formatScore = (id: string, score: number) =>
+    assessment && (id === 'writing' || id === 'reading') ? score + '/100' : score + '%';
+  const waiting = (id: string) => id === 'writing' && writingPending;
   const ariaLabel = `${spider.title}: ${spider.axes
     .map((a) =>
       spider.mode === 'skills_4' && estimatedSet.has(a.id as PceCoreSkill)
-        ? `${a.shortLabel} chưa đo`
-        : `${a.shortLabel} ${a.score}%`,
+        ? `${a.shortLabel} ${waiting(a.id) ? 'chờ chấm' : 'chưa đo'}`
+        : `${a.shortLabel} ${formatScore(a.id, a.score)}`,
     )
     .join(', ')}. Mục tiêu ${targetCefr} (${spider.targetScore}%).`;
 
@@ -231,7 +238,7 @@ export function PceCompetencyVisualizer({
                 <title>
                   {unmeasuredAxis
                     ? `${axis.fullLabel}: Chưa đo · GV xác nhận buổi 1`
-                    : `${axis.fullLabel}: ${axis.score}%`}
+                    : `${axis.fullLabel}: ${formatScore(axis.id, axis.score)}`}
                 </title>
               </circle>
             );
@@ -244,10 +251,12 @@ export function PceCompetencyVisualizer({
             const unmeasuredAxis =
               spider.mode === 'skills_4' && estimatedSet.has(axis.id as PceCoreSkill);
             const scoreLine = unmeasuredAxis
-              ? 'Chưa đo'
+              ? waiting(axis.id)
+                ? 'Chờ chấm'
+                : 'Chưa đo'
               : axis.cefr
-                ? `${axis.score}% · ${axis.cefr}`
-                : `${axis.score}%`;
+                ? `${formatScore(axis.id, axis.score)} · ${axis.cefr}`
+                : `${formatScore(axis.id, axis.score)}`;
             return (
               <text
                 key={`lbl-${axis.id}`}
@@ -305,7 +314,11 @@ export function PceCompetencyVisualizer({
           </ol>
         </div>
 
-        <div className="pce-skill-bars" aria-label="Chỉ số 4 kỹ năng">
+        <div
+          className="pce-skill-bars"
+          data-points={assessment || undefined}
+          aria-label="Chỉ số 4 kỹ năng"
+        >
           {skillBars.map((bar) =>
             bar.estimated ? (
               <div key={bar.skill} className="pce-bar-row" data-estimated="true">
@@ -313,7 +326,9 @@ export function PceCompetencyVisualizer({
                   <span className="pce-bar-name">{bar.label}</span>
                 </div>
                 <div className="pce-bar-track pce-bar-track-unmeasured" aria-hidden="true" />
-                <span className="pce-bar-unmeasured">Chưa đo · GV xác nhận buổi 1</span>
+                <span className="pce-bar-unmeasured">
+                  {waiting(bar.skill) ? 'Chờ chấm' : 'Chưa đo · GV xác nhận buổi 1'}
+                </span>
               </div>
             ) : (
               <div key={bar.skill} className="pce-bar-row">
@@ -334,7 +349,7 @@ export function PceCompetencyVisualizer({
                   />
                 </div>
                 <span className="pce-bar-value" data-state={bar.state}>
-                  {bar.score}%
+                  {formatScore(bar.skill, bar.score)}
                 </span>
               </div>
             ),

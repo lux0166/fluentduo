@@ -8,6 +8,7 @@ export default defineConfig(baseConfig, {
     '**/admin-dashboard.spec.ts',
     '**/admin-practice-bank.spec.ts',
     '**/ai-placement-assessment.spec.ts',
+    '**/placement-verification.spec.ts',
     '**/audit-regressions.spec.ts',
     '**/auth-layout.spec.ts',
     '**/classroom.spec.ts',

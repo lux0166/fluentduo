@@ -372,7 +372,7 @@ export function AiResultsView({
                 </span>
               </div>
               <div className="aw-trf-kpi">
-                <span className="aw-trf-kpi-label">Đọc hiểu</span>
+                <span className="aw-trf-kpi-label">Câu đọc hiểu đúng</span>
                 <span className="aw-trf-kpi-value">{evaluation.skill_scores.reading}%</span>
                 <span className="aw-trf-kpi-sub">
                   Ngữ pháp {evaluation.skill_scores.grammar_vocab}%
@@ -934,7 +934,13 @@ export function AiResultsView({
               Đang tải lộ trình học Stage 1 theo kết quả bài thi…
             </div>
           )}
-          {roadmap?.framework && <StudentRoadmapContent roadmap={roadmap} variant="assessment" />}
+          {roadmap?.framework && (
+            <StudentRoadmapContent
+              roadmap={roadmap}
+              variant="assessment"
+              assessmentResult={evaluation}
+            />
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-4" data-testid="ai-review-workspace">
