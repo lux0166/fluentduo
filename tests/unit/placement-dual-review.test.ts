@@ -301,3 +301,51 @@ test('recover only ungrounded criteria with the same rater, without changing sco
     assert.equal(scored.score, 76);
   }
 });
+
+import { AiProviderException } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
+import * as comparison from '../../apps/api/src/modules/first-conversation/writing-comparison';
+
+test('an unavailable Qwen yields one independent review with the real fallback identity', async () => {
+  const seen: string[] = [];
+  const input: string[] = [];
+  const candidate = await comparison.reviewWriting(
+    data,
+    models[1],
+    true,
+    async (model, prompt) => {
+      seen.push(model);
+      input.push(prompt.user);
+      if (model === models[1])
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'timeout', true);
+      return { model, parsedContent: result(70) };
+    },
+    async () => true,
+  );
+  assert.equal(candidate.model, 'poolside/laguna-xs-2.1');
+  assert.equal(candidate.writing?.score, 70);
+  assert.deepEqual(seen.slice(0, 2), [models[1], 'poolside/laguna-xs-2.1']);
+  assert.equal(input[0], input[1]);
+  assert.ok(!input[1]?.includes('example.invalid'));
+  assert.ok(!seen.includes(models[0]));
+});
+test('no alternate rater after withdrawal, opt-out, primary failure, or a mismatched identity', async () => {
+  for (const mode of ['withdrawn', 'disabled', 'primary', 'mismatch', 'both-down', 'healthy']) {
+    const seen: string[] = [];
+    const first = mode === 'primary' ? models[0] : models[1];
+    const answer = await comparison.reviewWriting(
+      data,
+      first,
+      mode !== 'disabled',
+      async (model, prompt) => {
+        if (prompt.schemaName === 'placement_sources_v1') throw Error('no repair');
+        seen.push(model);
+        if (mode === 'healthy') return { model, parsedContent: result(80) };
+        if (mode === 'mismatch') return { model: models[0], parsedContent: result(80) };
+        throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'timeout', true);
+      },
+      async () => mode !== 'withdrawn',
+    );
+    assert.deepEqual(seen, mode === 'both-down' ? [first, 'poolside/laguna-xs-2.1'] : [first]);
+    assert.equal(answer.writing?.score ?? null, mode === 'healthy' ? 80 : null);
+  }
+});

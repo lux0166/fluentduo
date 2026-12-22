@@ -211,8 +211,9 @@ function StudentEnrollmentConsentRow({ enrollment }: { enrollment: Enrollment })
           </div>
           <span className="text-xs text-muted-foreground">
             AI hỗ trợ tạo bài luyện tập và gợi ý giảng dạy. Khi bạn đồng ý, hệ thống sẽ lọc thông
-            tin liên hệ rồi gửi bài làm đến hai mô hình AI của NVIDIA để chấm độc lập. Bạn có thể
-            tắt quyền này bất cứ lúc nào.
+            tin liên hệ rồi gửi bài làm đến các mô hình AI trên NVIDIA để chấm độc lập. Nếu Qwen gặp
+            lỗi, một mô hình dự phòng trên NVIDIA có thể chấm thay. Bạn có thể tắt quyền này bất cứ
+            lúc nào.
           </span>
         </div>
         {consent?.allowed && !consent.explicitly_set && (

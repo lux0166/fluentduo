@@ -10,6 +10,18 @@ export const writingActions = {
   recheck: 'Xem lại bài Viết',
   defer: 'Cần thêm bài viết',
 };
+function raterName(model?: string) {
+  switch (model) {
+    case 'nvidia/nemotron-3.5-lightning-30b-a3b':
+      return 'Nemotron';
+    case 'qwen/qwen4-35b-a3b':
+      return 'Qwen';
+    case 'poolside/laguna-xs-2.1':
+      return 'Poolside Laguna XS 2.1';
+    default:
+      return model ?? '—';
+  }
+}
 export function WritingComparison({ data }: { data: TeacherPlacement }) {
   const report = data.comparison;
   if (!report) return null;
@@ -37,8 +49,7 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
       <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
         {report.models.map(({ model, writing }) => (
           <div key={model} title={model}>
-            {model.startsWith('nvidia/') ? 'Nemotron' : 'Qwen'}{' '}
-            <strong>{writing ? writing.score + '/100' : 'Chưa có điểm'}</strong>
+            {raterName(model)} <strong>{writing ? writing.score + '/100' : 'Chưa có điểm'}</strong>
           </div>
         ))}
         {report.gap !== null && <span>Tổng điểm chênh {report.gap} điểm</span>}
@@ -49,7 +60,11 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
           ? 'Thiếu dẫn chứng cho ' + report.missingSources + ' lượt chấm. '
           : ''}
         {report.rubric === 'office-dual-v2-primary'
-          ? 'Nemotron chấm bài. Qwen chấm độc lập để giáo viên đối chiếu.'
+          ? b?.model === 'poolside/laguna-xs-2.1'
+            ? 'Nemotron chấm bài. Poolside Laguna XS 2.1 chấm độc lập vì Qwen không phản hồi.'
+            : b?.writing
+              ? 'Nemotron chấm bài. Qwen chấm độc lập để giáo viên đối chiếu.'
+              : 'Chưa nhận được điểm chấm độc lập.'
           : 'Điểm tham khảo. Quyết định của bạn không đổi điểm bài đã nộp.'}
         {flagged.length > 0 && (
           <span className="mt-1 block font-medium text-foreground">{flagged.join(' ')}</span>
@@ -74,7 +89,7 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
                     {[l, r].map((p, k) => (
                       <div key={k} className="min-w-0 break-words">
                         <div className="font-medium tabular-nums">
-                          {k === 0 ? 'Nemotron' : 'Qwen'} · {p?.score ?? '—'}
+                          {raterName(report.models[k]?.model)} · {p?.score ?? '—'}
                         </div>
                         <p className="m-0 text-muted-foreground" lang={p?.quote ? 'en' : 'vi'}>
                           {p?.quote ? '“' + p.quote + '”' : 'Chưa có dẫn chứng'}

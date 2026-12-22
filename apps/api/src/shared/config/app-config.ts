@@ -267,6 +267,7 @@ const envSchema = z
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
     PLACEMENT_PUBLIC_ENABLED: booleanEnv('false'),
+    PLACEMENT_QWEN_FALLBACK_ENABLED: booleanEnv('false'),
     PLACEMENT_INVITED_ENABLED: booleanEnv('false'),
     PLACEMENT_TEACHER_IDS: studentIds,
     PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
