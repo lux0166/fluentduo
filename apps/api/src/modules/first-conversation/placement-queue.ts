@@ -13,6 +13,25 @@ export function workerEnabled(config: AppConfig) {
   );
 }
 
+export const boundCurriculum = `SELECT 1 FROM curriculum_frameworks f WHERE f.student_id=p.student_id
+ AND f.status<>'superseded' AND (f.status<>'draft_preview' OR f.enrollment_id IS NOT NULL OR f.approved_at IS NOT NULL)`;
+
+// Lock ordering follows the assessment transaction. A committed score is immutable.
+// An old lease cannot commit after we clear its token. Writing has separate evidence.
+export async function retireReviews(
+  sql: SqlClient,
+  attemptId: string,
+  change: 'confirmed' | 'independent' | 'observation',
+) {
+  await sql.query(
+    `UPDATE placement_jobs SET state='superseded',last_error_code='STALE',lease_token=NULL,lease_until=NULL
+ WHERE attempt_id=$1 AND state IN ('pending','retryable','running')
+ AND (kind IN ('stage1_preview','rate_reading_before')
+ OR ($2 AND kind IN ('rate_reading_after','rate_speaking_after')))`,
+    [attemptId, change !== 'observation'],
+  );
+}
+
 // The immutable submission keys writing and reading. A preview follows changes
 // to the assessment projection, including a newly scored writing result.
 export async function enqueuePlacement(sql: SqlClient, attemptId?: string, roster?: string[]) {
@@ -30,6 +49,7 @@ export async function enqueuePlacement(sql: SqlClient, attemptId?: string, roste
  ) w(kind,rev,slot)
  WHERE ($1::uuid IS NULL OR p.id=$1) AND ($2::uuid[] IS NULL OR p.student_id=ANY($2)) AND p.state='submitted' AND p.revision=s.input_revision+1
  AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
+ AND (w.kind<>'stage1_preview' OR NOT EXISTS(${boundCurriculum}))
  AND NOT EXISTS(SELECT 1 FROM placement_jobs j WHERE j.attempt_id=p.id AND j.kind=w.kind
  AND j.input_revision=w.rev AND j.rater_slot=w.slot)
  ORDER BY p.created_at,p.id,w.kind,w.slot LIMIT 60

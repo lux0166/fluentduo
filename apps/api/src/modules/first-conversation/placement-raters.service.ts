@@ -84,6 +84,7 @@ interface RatingRow {
   revision: number;
 }
 
+class StaleRating extends Error {}
 @Injectable()
 export class PlacementRatersService {
   constructor(
@@ -342,7 +343,7 @@ export class PlacementRatersService {
         try {
           const latest = await this.snapshot(this.db, id, phase, skill);
           if (latest?.hash !== snapshot.hash || latest.enrollment !== snapshot.enrollment)
-            throw new Error('stale');
+            throw new StaleRating();
           const response = await adapter.generateStructuredJson({
             system: [
               'Predict success without help on a DIFFERENT workplace schedule change, using only the supplied evidence for the requested skill. Do not certify proficiency or infer CEFR.',
@@ -389,7 +390,7 @@ export class PlacementRatersService {
               `UPDATE placement_jobs SET state=$6,last_error_code=$7,lease_token=NULL,lease_until=NULL
  WHERE attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4 AND lease_token=$5
  AND state='running' AND lease_until>clock_timestamp()`,
-              [...token, stale ? 'failed' : 'done', stale ? 'STALE' : null],
+              [...token, stale ? 'superseded' : 'done', stale ? 'STALE' : null],
             );
             if (stale || !saved.rowCount) return;
             await tx.query(
@@ -418,10 +419,10 @@ export class PlacementRatersService {
           });
         } catch (error) {
           await this.db.query(
-            `UPDATE placement_jobs SET state=CASE WHEN tries>=4 THEN 'failed' ELSE 'retryable' END,
+            `UPDATE placement_jobs SET state=CASE WHEN $6='STALE' THEN 'superseded' WHEN tries>=4 THEN 'failed' ELSE 'retryable' END,
  last_error_code=$6,run_after=now()+CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END,lease_token=NULL,lease_until=NULL
  WHERE attempt_id=$1 AND kind=$2 AND input_revision=$3 AND rater_slot=$4 AND lease_token=$5 AND state='running'`,
-            [...token, failureCode(error)],
+            [...token, error instanceof StaleRating ? 'STALE' : failureCode(error)],
           );
         }
       }),

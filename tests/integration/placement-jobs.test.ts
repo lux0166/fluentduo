@@ -341,6 +341,13 @@ test('a late preview cannot replace a curriculum approved while the job was in f
     );
   await insertApproved();
   await jobs.runNext('stage1_preview', id);
+  await jobs.schedule(id);
+  const previews = await ctx.db.query(
+    "select state,last_error_code from placement_jobs where attempt_id=$1 and kind='stage1_preview'",
+    [id],
+  );
+  assert.deepEqual(previews.rows, [{ state: 'superseded', last_error_code: 'STALE' }]);
+  assert.equal(await jobs.runNext('stage1_preview', id), false);
   const frameworks = await ctx.db.query(
     'SELECT status,version FROM curriculum_frameworks WHERE student_id=$1',
     [student.id],

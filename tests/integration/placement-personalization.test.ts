@@ -412,6 +412,15 @@ test('blindRatings, unknownEvidenceRejected and staleRater use the same redacted
       (await ratings()).filter((row) => row.phase === 'after' && row.rater_slot === 'A').length,
       1,
     );
+    const discarded = await ctx.db.query(
+      "select state,last_error_code,lease_token from placement_jobs where attempt_id=$1 and kind='rate_speaking_after' and rater_slot='A'",
+      [f.attempt()],
+    );
+    assert.deepEqual(discarded.rows, [
+      { state: 'superseded', last_error_code: 'STALE', lease_token: null },
+    ]);
+    await raters.drain();
+    assert.equal(mock.mock.callCount(), 7);
     assert.equal((await f.view()).status, 'confirmed');
   } finally {
     Object.assign(ctx.config.env, old);

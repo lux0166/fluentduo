@@ -1,3 +1,4 @@
+import { retireReviews } from './placement-queue';
 import {
   livePlacementEnabled,
   livePlacementCanary,
@@ -402,6 +403,13 @@ export class PlacementVerificationService {
             )
           ).rows[0],
         );
+        await retireReviews(
+          tx,
+          attemptId,
+          input.phase === 'independent' && input.skill !== 'listening'
+            ? 'independent'
+            : 'observation',
+        );
         if (
           this.placement.enabled() &&
           input.skill !== 'listening' &&
@@ -495,6 +503,7 @@ export class PlacementVerificationService {
             actor.id,
           ],
         );
+        if (confirm) await retireReviews(tx, attempt.id, 'confirmed');
         if (confirm && attempt.source === 'direct')
           await tx.query("UPDATE placement_attempts SET state='closed' WHERE id=$1", [attempt.id]);
         return decisionOutput.parse({

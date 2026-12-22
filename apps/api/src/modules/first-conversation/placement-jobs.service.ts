@@ -19,7 +19,12 @@ import { Database, type SqlClient, type Transaction } from '../../shared/databas
 import { aiEvaluationResultSchema, type AiEvaluationResult } from './ai-assessment.types';
 import { PCE_STAGE1_TRIGGER, type Stage1FrameworkTrigger } from './first-conversation.schemas';
 import { combineRatings, type PlacementRating } from './placement-prediction.policy';
-import { eligibleEvidence, enqueuePlacement, workerEnabled } from './placement-queue';
+import {
+  boundCurriculum,
+  eligibleEvidence,
+  enqueuePlacement,
+  workerEnabled,
+} from './placement-queue';
 import {
   PlacementSimulators,
   readingEvidence,
@@ -286,7 +291,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   private async fail(sql: SqlClient, job: LeasedJob, code: JobError) {
     const result = await sql.query(
       `UPDATE placement_jobs SET
- state=CASE WHEN tries>=4 OR $6='STALE' THEN 'failed' ELSE 'retryable' END,
+ state=CASE WHEN $6='STALE' AND kind IN ('stage1_preview','rate_reading_before') THEN 'superseded' WHEN tries>=4 OR $6='STALE' THEN 'failed' ELSE 'retryable' END,
  run_after=clock_timestamp()+CASE WHEN $7::boolean AND tries=1 THEN interval '5 seconds' ELSE ${retryDelay} END,
  lease_until=NULL,lease_token=NULL,last_error_code=$6 WHERE ${leaseIdentity}`,
       [...key(job), code, !!this.relay || (Boolean(job.consent) && code === 'INVALID_RESULT')],
@@ -300,6 +305,11 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     if (!job) return false;
     try {
       if (kind === 'stage1_preview') {
+        const alreadyBound = await this.db.query(
+          `SELECT 1 FROM placement_attempts p WHERE p.id=$1 AND EXISTS(${boundCurriculum})`,
+          [job.attempt_id],
+        );
+        if (alreadyBound.rowCount) throw new StalePreview();
         await bounded(() =>
           this.planner.generateStage1Framework(job.student_id, {
             trigger: 'placement_preview',
