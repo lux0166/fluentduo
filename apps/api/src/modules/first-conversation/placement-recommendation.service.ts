@@ -1,4 +1,4 @@
-import { livePlacementCanary } from '../../shared/config/placement-canary';
+import { livePlacementEnabled, invitedPlacement } from '../../shared/config/placement-canary';
 import { admitsPlacement, isolatedPlacementQa } from './placement-start.policy';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfig } from '../../shared/config/app-config';
@@ -29,11 +29,38 @@ export class PlacementRecommendationService {
   enabled() {
     const env = this.config.env;
     return (
-      (env.NODE_ENV !== 'production' || isolatedPlacementQa(env) || livePlacementCanary(env)) &&
+      (env.NODE_ENV !== 'production' || isolatedPlacementQa(env) || livePlacementEnabled(env)) &&
       env.PLACEMENT_EVIDENCE_ENABLED &&
       env.PLACEMENT_PILOT_ENABLED &&
       env.FIRST_CONVERSATION_ENABLED &&
       env.FIRST_CONVERSATION_ASSESSMENT_ENABLED
+    );
+  }
+
+  async invitedLesson(
+    sql: SqlClient,
+    lessonId: string,
+    actor: { id: string; roles: readonly string[] },
+  ) {
+    const env = this.config.env;
+    if (!invitedPlacement(env)) return false;
+    const row = (
+      await sql.query<{ student_id: string; teacher_id: string }>(
+        `SELECT e.student_id, COALESCE(l.substitute_teacher_id,a.teacher_id) teacher_id
+    FROM lessons l JOIN enrollments e ON e.id=l.enrollment_id
+    JOIN teacher_availabilities a ON a.id=l.availability_id
+    WHERE l.id=$1 AND l.status IN ('scheduled','completed')
+    AND NOT EXISTS(SELECT 1 FROM lessons earlier WHERE earlier.enrollment_id=l.enrollment_id
+    AND earlier.status IN ('scheduled','completed') AND (earlier.starts_at,earlier.id)<(l.starts_at,l.id))`,
+        [lessonId],
+      )
+    ).rows[0];
+    return (
+      !!row &&
+      env.PLACEMENT_STUDENT_IDS.includes(row.student_id) &&
+      env.PLACEMENT_TEACHER_IDS.includes(row.teacher_id) &&
+      ((actor.id === row.student_id && actor.roles.includes('student')) ||
+        (actor.id === row.teacher_id && actor.roles.includes('teacher')))
     );
   }
 

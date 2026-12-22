@@ -120010,6 +120010,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "placement_enabled": {
+                      "type": "boolean"
+                    },
                     "lesson_id": {
                       "type": "string",
                       "format": "uuid",

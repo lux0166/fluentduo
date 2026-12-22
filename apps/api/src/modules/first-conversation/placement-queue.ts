@@ -1,4 +1,4 @@
-import { livePlacementCanary } from '../../shared/config/placement-canary';
+import { livePlacementEnabled } from '../../shared/config/placement-canary';
 import type { AppConfig } from '../../shared/config/app-config';
 import type { SqlClient } from '../../shared/database/database';
 import { AppError } from '../../shared/errors/app-error';
@@ -7,7 +7,7 @@ export function workerEnabled(config: AppConfig) {
   const env = config.env;
   return (
     env.PLACEMENT_WORKER_ENABLED &&
-    (env.NODE_ENV !== 'production' || livePlacementCanary(env)) &&
+    (env.NODE_ENV !== 'production' || livePlacementEnabled(env)) &&
     env.FIRST_CONVERSATION_ENABLED &&
     env.FIRST_CONVERSATION_ASSESSMENT_ENABLED
   );
@@ -15,7 +15,7 @@ export function workerEnabled(config: AppConfig) {
 
 // The immutable submission keys writing and reading. A preview follows changes
 // to the assessment projection, including a newly scored writing result.
-export async function enqueuePlacement(sql: SqlClient, attemptId?: string) {
+export async function enqueuePlacement(sql: SqlClient, attemptId?: string, roster?: string[]) {
   await sql.query(
     `
  INSERT INTO placement_jobs(attempt_id,kind,input_revision,rater_slot)
@@ -28,13 +28,13 @@ export async function enqueuePlacement(sql: SqlClient, attemptId?: string) {
  ('rate_reading_before',s.input_revision,'B'),
  ('stage1_preview',a.evidence_revision,'system')
  ) w(kind,rev,slot)
- WHERE ($1::uuid IS NULL OR p.id=$1) AND p.state='submitted' AND p.revision=s.input_revision+1
+ WHERE ($1::uuid IS NULL OR p.id=$1) AND ($2::uuid[] IS NULL OR p.student_id=ANY($2)) AND p.state='submitted' AND p.revision=s.input_revision+1
  AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
  AND NOT EXISTS(SELECT 1 FROM placement_jobs j WHERE j.attempt_id=p.id AND j.kind=w.kind
  AND j.input_revision=w.rev AND j.rater_slot=w.slot)
  ORDER BY p.created_at,p.id,w.kind,w.slot LIMIT 60
  ON CONFLICT DO NOTHING`,
-    [attemptId ?? null],
+    [attemptId ?? null, roster ?? null],
   );
 }
 

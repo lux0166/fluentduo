@@ -1,3 +1,4 @@
+import { invitedPlacement } from '../../shared/config/placement-canary';
 import {
   admitsPlacement,
   resolveExam,
@@ -609,8 +610,15 @@ export class FirstConversationAssessmentService implements OnModuleInit, OnModul
               recentThemeKeys: uniquenessCtx.recentThemeKeys,
               recentStems: uniquenessCtx.recentStems,
             });
-          if (admitsPlacement(this.config.env, actor.id)) {
-            placement = await resolveExam({ generate, bank: () => generator.bankExam(actor.id) });
+          const admitted = admitsPlacement(this.config.env, actor.id);
+          const invited = admitted && invitedPlacement(this.config.env);
+          const backup = invited ? await generator.bankExam(actor.id).catch(() => null) : null;
+          // Fail closed to the normal assessment if the private fallback is unavailable.
+          if (admitted && (!invited || backup)) {
+            placement = await resolveExam({
+              generate,
+              bank: async () => backup ?? generator.bankExam(actor.id),
+            });
             preGeneratedAiSnapshot = placement.snapshot;
           } else {
             preGeneratedAiSnapshot = await generate();

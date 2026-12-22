@@ -1,4 +1,4 @@
-import { livePlacementCanary } from '../../shared/config/placement-canary';
+import { livePlacementEnabled } from '../../shared/config/placement-canary';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -45,7 +45,7 @@ export function isolatedPlacementQa(env: BankEnv) {
 // Apply only to new attempts. Resumes and submissions use the persisted attempt ID.
 export function admitsPlacement(env: AppConfig['env'], studentId: string) {
   return (
-    (env.NODE_ENV !== 'production' || isolatedPlacementQa(env) || livePlacementCanary(env)) &&
+    (env.NODE_ENV !== 'production' || isolatedPlacementQa(env) || livePlacementEnabled(env)) &&
     env.PLACEMENT_PILOT_ENABLED &&
     env.PLACEMENT_STUDENT_IDS.includes(studentId)
   );
@@ -88,6 +88,8 @@ export async function readBank(
       if (body.length > 256 * 1024 || createHash('sha256').update(body).digest('hex') !== pin)
         return null;
       raw = JSON.parse(body.toString('utf8'));
+      if (env.PLACEMENT_INVITED_ENABLED && canonicalJson(raw) === canonicalJson(workplacePilotForm))
+        return null;
     } catch (error) {
       if (
         qa ||

@@ -756,16 +756,24 @@ export function LessonPcePanel({
           lessonId={props.lessonId}
         />
       )}
-      <LessonMaterials {...props} />
+      <LessonMaterials
+        {...props}
+        verificationEnrollment={verificationEnrollment}
+        verificationOpen={verificationOpen}
+      />
     </>
   );
 }
 function LessonMaterials({
+  verificationEnrollment,
+  verificationOpen,
   lessonId,
   role,
   canManage = false,
   onChanged,
 }: {
+  verificationEnrollment?: string | undefined;
+  verificationOpen?: boolean | undefined;
   lessonId: string;
   role: 'teacher' | 'student';
   canManage?: boolean | undefined;
@@ -877,20 +885,33 @@ function LessonMaterials({
   }
 
   return (
-    <LessonPcePanelContent
-      data={data}
-      role={role}
-      canManage={canManage}
-      busyKey={busyKey}
-      policyBusy={policyBusy}
-      notice={notice}
-      error={error}
-      conflict={conflict}
-      onReload={reload}
-      onGenerateStage3={() => void handleGenerate('stage3')}
-      onGenerateStage4={() => void handleGenerate('stage4')}
-      onReviewPackage={(pkg, action) => void handleReview(pkg, action)}
-      onToggleAutoRelease={(nextValue) => void handleToggleAutoRelease(nextValue)}
-    />
+    <>
+      {!placementUiEnabled &&
+        data.placement_enabled === true &&
+        (role === 'student' || canManage) && (
+          <PlacementVerificationPanel
+            key={role + ':' + lessonId}
+            role={role}
+            enrollment={verificationEnrollment ?? data.enrollment_id}
+            verificationOpen={verificationOpen === true}
+            lessonId={lessonId}
+          />
+        )}
+      <LessonPcePanelContent
+        data={data}
+        role={role}
+        canManage={canManage}
+        busyKey={busyKey}
+        policyBusy={policyBusy}
+        notice={notice}
+        error={error}
+        conflict={conflict}
+        onReload={reload}
+        onGenerateStage3={() => void handleGenerate('stage3')}
+        onGenerateStage4={() => void handleGenerate('stage4')}
+        onReviewPackage={(pkg, action) => void handleReview(pkg, action)}
+        onToggleAutoRelease={(nextValue) => void handleToggleAutoRelease(nextValue)}
+      />
+    </>
   );
 }

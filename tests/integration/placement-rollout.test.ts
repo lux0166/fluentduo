@@ -1,3 +1,4 @@
+import { enqueuePlacement } from '../../apps/api/src/modules/first-conversation/placement-queue';
 import { placementClass } from '../helpers/placement-class';
 import { PceApprovalService } from '../../apps/api/src/modules/pce/application/pce-approval.service';
 import { PlacementRatersService } from '../../apps/api/src/modules/first-conversation/placement-raters.service';
@@ -351,4 +352,47 @@ test('interrupted final classroom rating expires once with no fifth claim or rem
     { state: 'failed', tries: 4, last_error_code: 'TIMEOUT', free: true },
     { state: 'running', tries: 4, last_error_code: null, free: false },
   ]);
+});
+
+test('eight simultaneous intakes keep submissions isolated and only queue the selected roster', async (t) => {
+  const ctx = await boot(t);
+  ctx.config.env.PLACEMENT_PILOT_ENABLED = true;
+  const group = await Promise.all(Array.from({ length: 8 }, () => learner(ctx)));
+  const attempts = await Promise.all(
+    group.map(async (a) => {
+      assert.equal(await a.patch(start), 204);
+      const form = await a.read();
+      assert.ok(form.session && form.attempt_id);
+      assert.equal(await a.patch(submission(form.session.version)), 204);
+      const state = await a.read();
+      assert.equal(state.attempt_id, form.attempt_id);
+      assert.equal(state.grading_state, 'pending');
+      return form.attempt_id;
+    }),
+  );
+  assert.equal(new Set(attempts).size, 8);
+  const roster = group.slice(0, 4).map((a) => a.student.id);
+  await Promise.all([
+    enqueuePlacement(ctx.db, undefined, roster),
+    enqueuePlacement(ctx.db, undefined, roster),
+  ]);
+  const rows = await ctx.db.query<{
+    student_id: string;
+    attempt_id: string;
+    writing: number;
+    reading: number;
+  }>(
+    `
+ SELECT p.student_id,p.id AS attempt_id,count(*) FILTER (WHERE j.kind='grade_writing')::int writing,
+ count(*) FILTER(WHERE j.kind='rate_reading_before')::int reading
+ FROM placement_attempts p JOIN placement_submissions s ON s.attempt_id=p.id JOIN placement_jobs j ON j.attempt_id=p.id
+ WHERE p.id=ANY($1::uuid[]) GROUP BY p.id,p.student_id`,
+    [attempts],
+  );
+  assert.equal(rows.rows.length, 8);
+  for (const row of rows.rows) {
+    assert.equal(row.student_id, group[attempts.indexOf(row.attempt_id)]?.student.id);
+    assert.equal(row.writing, 1);
+    assert.equal(row.reading, roster.includes(row.student_id) ? 2 : 0);
+  }
 });

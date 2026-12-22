@@ -37744,6 +37744,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        placement_enabled?: boolean;
                         /** Format: uuid */
                         lesson_id: string;
                         /** Format: uuid */

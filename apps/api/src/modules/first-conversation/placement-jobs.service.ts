@@ -1,5 +1,5 @@
 import { PceAsyncTriggerService } from '../pce/application/pce-async-trigger.service';
-import { livePlacementCanary } from '../../shared/config/placement-canary';
+import { livePlacementEnabled } from '../../shared/config/placement-canary';
 import { countEnglishWords } from './ai-assessment.policy';
 import { compareNext, currentComparison, primaryRubric } from './writing-comparison';
 import {
@@ -140,7 +140,11 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   }
   async schedule(attemptId?: string) {
     if (!this.enabled() || (this.relay && !attemptId)) return;
-    await enqueuePlacement(this.db, attemptId);
+    await enqueuePlacement(
+      this.db,
+      attemptId,
+      this.config.env.NODE_ENV === 'production' ? this.config.env.PLACEMENT_STUDENT_IDS : undefined,
+    );
     if (this.relay && attemptId)
       await this.db.query(
         `
@@ -194,7 +198,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     await this.schedule();
     await this.raters.drain();
     // Complete the independent reviews before leasing the shorter feedback job.
-    if (this.enabled() && livePlacementCanary(this.config.env))
+    if (this.enabled() && livePlacementEnabled(this.config.env))
       await compareNext(this.db, this.config.env);
     for (let i = 0; i < 10 && this.enabled(); i++) {
       const processed = await Promise.all([
@@ -213,7 +217,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
       env.PLACEMENT_STUDENT_IDS.length
     )
       await this.curriculum?.refreshVerifiedEnrollment(env.PLACEMENT_STUDENT_IDS);
-    if (this.enabled() && !livePlacementCanary(env)) await compareNext(this.db, env);
+    if (this.enabled() && !livePlacementEnabled(env)) await compareNext(this.db, env);
   }
 
   async claimJob(kind: Kind, attemptId?: string): Promise<LeasedJob | null> {
@@ -357,7 +361,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
           await this.fail(this.db, job, 'PROVIDER_UNAVAILABLE');
         } else {
           const dual =
-            livePlacementCanary(this.config.env) &&
+            livePlacementEnabled(this.config.env) &&
             Object.values(job.writing_drafts).every((t) => countEnglishWords(t) >= 15);
           const report = dual
             ? await currentComparison(this.db, job.attempt_id, job.consent.split(':')[0] ?? '')

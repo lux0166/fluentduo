@@ -1006,6 +1006,9 @@ export class PceApprovalService {
     );
 
     return {
+      ...((await this.placement?.invitedLesson(this.db, lessonId, actor))
+        ? { placement_enabled: true }
+        : {}),
       lesson_id: result.lesson_id,
       enrollment_id: result.enrollment_id,
       auto_release_remedial: result.auto_release_remedial,

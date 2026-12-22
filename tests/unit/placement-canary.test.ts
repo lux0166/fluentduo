@@ -1,3 +1,4 @@
+import { PlacementRecommendationService } from '../../apps/api/src/modules/first-conversation/placement-recommendation.service';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
@@ -86,4 +87,60 @@ test('canary rejects a shared database, wrong listener, extra identities or outb
     { SIGNUP_EMAIL_TRANSPORT: 'local' },
   ])
     assert.throws(() => new AppConfig({ ...env, ...change }));
+});
+
+test('invited production rollout stays closed unless both rosters and a private bank are configured', async () => {
+  const another = randomUUID();
+  const invited = {
+    ...env,
+    PORT: '3000',
+    DATABASE_URL: 'postgresql://app:' + secret() + '@127.0.0.1:5432/fluentduo',
+    PLACEMENT_CANARY_TEACHER_ID: undefined,
+    PLACEMENT_INVITED_ENABLED: 'true',
+    PLACEMENT_TEACHER_IDS: teacher,
+    PLACEMENT_STUDENT_IDS: [student, another].join(','),
+    PLACEMENT_CHALLENGE_STUDENT_IDS: student,
+    PLACEMENT_BANK_SHA256: secret(),
+    AI_CONSENT_DEFAULT: 'required',
+    PLACEMENT_WRITING_MODEL: env.PLACEMENT_RATER_A_MODEL,
+    R2_STORAGE_MODE: 'r2',
+    R2_ENDPOINT: 'https://' + secret().slice(0, 32) + '.r2.cloudflarestorage.com',
+    R2_BUCKET: 'test-placements',
+    R2_ACCESS_KEY_ID: secret(),
+    R2_SECRET_ACCESS_KEY: secret(),
+  };
+  const config = new AppConfig(invited);
+  assert.ok(!livePlacementCanary(config.env));
+  assert.ok(admitsPlacement(config.env, student) && admitsPlacement(config.env, another));
+  assert.ok(workerEnabled(config) && writingChannel(config.env));
+  assert.ok(!admitsPlacement(config.env, teacher) && !admitsPlacement(config.env, randomUUID()));
+  const service = new PlacementRecommendationService(config);
+  const lesson = randomUUID();
+  const row = { teacher_id: teacher, student_id: student };
+  const db = { query: async () => ({ rows: [row] }) } as unknown as Parameters<
+    typeof service.invitedLesson
+  >[0];
+  assert.ok(await service.invitedLesson(db, lesson, { id: teacher, roles: ['teacher'] }));
+  assert.ok(await service.invitedLesson(db, lesson, { id: student, roles: ['student'] }));
+  assert.ok(!(await service.invitedLesson(db, lesson, { id: another, roles: ['student'] })));
+  assert.ok(!(await service.invitedLesson(db, lesson, { id: teacher, roles: ['student'] })));
+  row.teacher_id = randomUUID();
+  assert.ok(!(await service.invitedLesson(db, lesson, { id: student, roles: ['student'] })));
+  const off = new AppConfig({ ...invited, PLACEMENT_INVITED_ENABLED: 'false' });
+  assert.ok(!admitsPlacement(off.env, student) && !workerEnabled(off) && !writingChannel(off.env));
+  for (const invalid of [
+    { PLACEMENT_STUDENT_IDS: '' },
+    { PLACEMENT_TEACHER_IDS: '' },
+    { PLACEMENT_TEACHER_IDS: student },
+    { PLACEMENT_CHALLENGE_STUDENT_IDS: teacher },
+    { PLACEMENT_BANK_SHA256: '' },
+    { PLACEMENT_DUAL_WRITING_ENABLED: 'false' },
+    { PLACEMENT_CANARY_TEACHER_ID: teacher },
+    { PLACEMENT_WRITING_MODEL: 'other' },
+    { AI_CONSENT_DEFAULT: 'allowed' },
+    { PLACEMENT_RATER_B_MODEL: env.PLACEMENT_RATER_A_MODEL },
+    { R2_STORAGE_MODE: 'disabled' },
+  ]) {
+    assert.throws(() => new AppConfig({ ...invited, ...invalid }));
+  }
 });

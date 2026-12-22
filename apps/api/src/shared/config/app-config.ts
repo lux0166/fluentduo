@@ -1,4 +1,4 @@
-import { livePlacementCanary } from './placement-canary';
+import { invitedPlacement, livePlacementCanary } from './placement-canary';
 import { z } from 'zod';
 
 const studentIds = z
@@ -266,6 +266,8 @@ const envSchema = z
 
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
+    PLACEMENT_INVITED_ENABLED: booleanEnv('false'),
+    PLACEMENT_TEACHER_IDS: studentIds,
     PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
     PLACEMENT_CANARY_TEACHER_ID: emptyToUndefined(z.uuid().optional()),
     PLACEMENT_ISOLATED_QA: booleanEnv('false'),
@@ -838,6 +840,8 @@ export class AppConfig {
     }
     if (result.data.PLACEMENT_CANARY_TEACHER_ID && !livePlacementCanary(result.data))
       throw new Error('Invalid placement canary configuration');
+    if (result.data.PLACEMENT_INVITED_ENABLED && !invitedPlacement(result.data))
+      throw new Error('Invalid invited placement configuration');
     this.env = result.data;
   }
 }

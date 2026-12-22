@@ -3,7 +3,6 @@ import type { AppConfig } from './app-config';
 // Dedicated production canary. It must never use the public runtime database,
 // the offline relay or the production mail, billing or storage configuration.
 export function livePlacementCanary(e: AppConfig['env']): boolean {
-  const endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
   const teacher = e.PLACEMENT_CANARY_TEACHER_ID;
   const student = e.PLACEMENT_STUDENT_IDS?.[0];
   return (
@@ -28,6 +27,13 @@ export function livePlacementCanary(e: AppConfig['env']): boolean {
     e.R2_STORAGE_MODE === 'disabled' &&
     e.SIGNUP_EMAIL_TRANSPORT === 'disabled' &&
     e.GOOGLE_OAUTH_MODE === 'disabled' &&
+    liveRaters(e)
+  );
+}
+
+function liveRaters(e: AppConfig['env']) {
+  const endpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
+  return (
     e.AI_ENABLED &&
     e.AI_EXECUTION_MODE === 'live' &&
     e.AI_PROVIDER === 'openai_compatible' &&
@@ -42,4 +48,39 @@ export function livePlacementCanary(e: AppConfig['env']): boolean {
     e.PLACEMENT_WRITING_LIVE &&
     e.PLACEMENT_RATERS_LIVE
   );
+}
+
+// A separate, explicit opt-in. No wildcard or fallback to the QA roster.
+export function invitedPlacement(e: AppConfig['env']): boolean {
+  const students = e.PLACEMENT_STUDENT_IDS;
+  const teachers = e.PLACEMENT_TEACHER_IDS;
+  return (
+    e.NODE_ENV === 'production' &&
+    !!e.PLACEMENT_INVITED_ENABLED &&
+    !e.PLACEMENT_CANARY_TEACHER_ID &&
+    !e.PLACEMENT_ISOLATED_QA &&
+    e.PORT === 3000 &&
+    e.APP_HOST === '127.0.0.1' &&
+    e.APP_ORIGIN === 'https://www.fluentduo.tech' &&
+    new URL(e.DATABASE_URL).pathname === '/fluentduo' &&
+    students.length > 0 &&
+    teachers.length > 0 &&
+    !teachers.some((id) => students.includes(id)) &&
+    e.PLACEMENT_CHALLENGE_STUDENT_IDS.every((id) => students.includes(id)) &&
+    e.R2_STORAGE_MODE === 'r2' &&
+    !!e.PLACEMENT_BANK_SHA256 &&
+    e.PLACEMENT_PILOT_ENABLED &&
+    e.PLACEMENT_EVIDENCE_ENABLED &&
+    e.PLACEMENT_WORKER_ENABLED &&
+    e.FIRST_CONVERSATION_ENABLED &&
+    e.FIRST_CONVERSATION_ASSESSMENT_ENABLED &&
+    e.AI_CONSENT_DEFAULT === 'required' &&
+    !!e.AI_API_KEY &&
+    e.PLACEMENT_WRITING_MODEL === e.PLACEMENT_RATER_A_MODEL &&
+    liveRaters(e)
+  );
+}
+
+export function livePlacementEnabled(e: AppConfig['env']) {
+  return livePlacementCanary(e) || invitedPlacement(e);
 }

@@ -1,6 +1,6 @@
 import type { comparisonSchema } from './writing-comparison';
 import { models } from './dual-writing.policy';
-import { livePlacementCanary } from '../../shared/config/placement-canary';
+import { livePlacementEnabled } from '../../shared/config/placement-canary';
 import { numberedDraft, safeSource } from './placement-qa-adaptive';
 import { missingExcerpt, repeatedExcerpt } from './placement-qa-evidence';
 import { z } from 'zod';
@@ -43,7 +43,7 @@ const qaOutput = z.strictObject({ task1_evaluation: qaTask, task2_evaluation: qa
 
 export function writingChannel(e: AppConfig['env']) {
   if (
-    (e.NODE_ENV === 'production' && !livePlacementCanary(e)) ||
+    (e.NODE_ENV === 'production' && !livePlacementEnabled(e)) ||
     !e.PLACEMENT_WRITING_LIVE ||
     !e.PLACEMENT_PILOT_ENABLED ||
     !e.AI_ENABLED ||

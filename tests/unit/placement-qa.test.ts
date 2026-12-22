@@ -84,3 +84,19 @@ test('QA bank accepts only the pinned private copy and never falls back to the d
     null,
   );
 });
+
+test('the practice form cannot be promoted to the invited bank by reformatting it', async () => {
+  const body = Buffer.from(JSON.stringify(workplacePilotForm, null, 2));
+  const storage = {
+    isEnabled: () => true,
+    buildKey: (key: string) => key,
+    getObject: async () => ({ body }),
+  } as unknown as Parameters<typeof readBank>[1];
+  const bank = {
+    NODE_ENV: 'production' as const,
+    PLACEMENT_PILOT_ENABLED: true,
+    PLACEMENT_BANK_SHA256: createHash('sha256').update(body).digest('hex'),
+  };
+  assert.ok(await readBank(bank, storage));
+  assert.equal(await readBank({ ...bank, PLACEMENT_INVITED_ENABLED: true }, storage), null);
+});

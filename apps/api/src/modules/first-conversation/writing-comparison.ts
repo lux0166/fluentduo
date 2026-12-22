@@ -1,4 +1,4 @@
-import { livePlacementCanary } from '../../shared/config/placement-canary';
+import { livePlacementEnabled } from '../../shared/config/placement-canary';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -73,7 +73,7 @@ export async function currentComparison(sql: SqlClient, attempt: string, enrollm
 
 export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
   if (
-    (env.NODE_ENV !== 'development' && !livePlacementCanary(env)) ||
+    (env.NODE_ENV !== 'development' && !livePlacementEnabled(env)) ||
     !env.PLACEMENT_DUAL_WRITING_ENABLED ||
     !env.PLACEMENT_PILOT_ENABLED ||
     !env.AI_ENABLED ||
@@ -160,7 +160,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
     );
     return adapter.generateStructuredJson(prompt);
   };
-  const version = livePlacementCanary(env) ? primaryRubric : rubric;
+  const version = livePlacementEnabled(env) ? primaryRubric : rubric;
   const prior = comparisonSchema.safeParse(job.previous).data;
   const pair = await Promise.all(
     models.map(async (model, i) => {

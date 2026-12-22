@@ -223,6 +223,7 @@ export const reviewPceModuleOutputSchema = z.strictObject({
 });
 
 export const lessonPcePackagesOutputSchema = z.strictObject({
+  placement_enabled: z.boolean().optional(),
   lesson_id: id,
   enrollment_id: id,
   auto_release_remedial: z.boolean(),
