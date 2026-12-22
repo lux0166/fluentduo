@@ -17,6 +17,7 @@ export const expectedPostV5MigrationFiles = expectedMigrationFiles.filter(
 export const expectedPublicTables = [
   'placement_attempts',
   'placement_submissions',
+  'placement_writing_comparisons',
   'placement_jobs',
   'placement_ratings',
   'placement_observations',

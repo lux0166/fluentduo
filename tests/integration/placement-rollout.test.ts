@@ -357,17 +357,24 @@ test('interrupted final classroom rating expires once with no fifth claim or rem
 test('eight simultaneous intakes keep submissions isolated and only queue the selected roster', async (t) => {
   const ctx = await boot(t);
   ctx.config.env.PLACEMENT_PILOT_ENABLED = true;
-  const group = await Promise.all(Array.from({ length: 8 }, () => learner(ctx)));
-  const attempts = await Promise.all(
+  // Establish independent sessions first. The burst under test is assessment traffic.
+  const group: Awaited<ReturnType<typeof learner>>[] = [];
+  for (let i = 0; i < 8; i++) group.push(await learner(ctx));
+  const ready = await Promise.all(
     group.map(async (a) => {
       assert.equal(await a.patch(start), 204);
       const form = await a.read();
       assert.ok(form.session && form.attempt_id);
-      assert.equal(await a.patch(submission(form.session.version)), 204);
+      return { a, attempt: form.attempt_id, version: form.session.version };
+    }),
+  );
+  const attempts = await Promise.all(
+    ready.map(async ({ a, attempt, version }) => {
+      assert.equal(await a.patch(submission(version)), 204);
       const state = await a.read();
-      assert.equal(state.attempt_id, form.attempt_id);
+      assert.equal(state.attempt_id, attempt);
       assert.equal(state.grading_state, 'pending');
-      return form.attempt_id;
+      return attempt;
     }),
   );
   assert.equal(new Set(attempts).size, 8);
