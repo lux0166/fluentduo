@@ -111,7 +111,11 @@ export function prepare(raw: unknown, allowed: ReadonlySet<string>) {
   return { key, attempt: data.attempt, revision: data.revision, tasks, fields };
 }
 type ReviewInput = ReturnType<typeof prepare>;
-export async function writing(data: ReviewInput, model: (typeof models)[number], send: Send) {
+export async function writing<M extends string>(
+  data: ReviewInput,
+  model: M,
+  send: (name: M, prompt: StructuredJsonTransportParams) => ReturnType<Send>,
+) {
   const boundedCriteria = (id: (typeof ids)[number]) => {
     const task = data.tasks.find((t) => t.id === id);
     if (!task) throw Error('Missing task');

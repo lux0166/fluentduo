@@ -1,3 +1,4 @@
+import { fallbackEnabled, withRaterFallback } from './placement-fallback';
 import { publicPlacement, rosterAllows } from '../../shared/config/placement-canary';
 import { PlacementQaRelay } from './placement-qa-relay';
 import { Inject, Injectable, Optional } from '@nestjs/common';
@@ -324,7 +325,7 @@ export class PlacementRatersService {
     if (!snapshot) return;
     const operation = kind(phase, skill);
     await Promise.all(
-      channels.map(async ({ slot, model, adapter }) => {
+      channels.map(async ({ slot, model: requested, adapter }) => {
         const key = [id, operation, snapshot.inputRev, slot];
         const lease = (
           await this.db.query<{ lease_token: string }>(
@@ -345,32 +346,57 @@ export class PlacementRatersService {
           const latest = await this.snapshot(this.db, id, phase, skill);
           if (latest?.hash !== snapshot.hash || latest.enrollment !== snapshot.enrollment)
             throw new StaleRating();
-          const response = await adapter.generateStructuredJson({
-            system: [
-              'Predict success without help on a DIFFERENT workplace schedule change, using only the supplied evidence for the requested skill. Do not certify proficiency or infer CEFR.',
-              'Success requires BOTH day and time. Room and preparation are optional. An independent observation records the teacher checking each required fact against a hidden answer key. correct=true means demonstrated. A miss may be wrong or omitted. No raw answers are needed.',
-              'For speaking, judge only accurate delivery of facts understood by a listener. Do not assess pronunciation or fluency. For reading, quiz fields are indirect recognition evidence and may involve help. Never infer speaking from a quiz.',
-              'Prioritize independent performance over quiz totals. A complete required pair supports pass. A missed required fact supports fail. Weigh uncertainty on a NEW task. Use insufficient if evidence is missing, indirect only without adequate support, or inconclusive.',
-              phase === 'after' && snapshot.required.length === 4
-                ? 'There are two independent observations. The second_update fields check whether the learner can apply a second change while retaining one detail from an earlier update. Predict success on a new conditional schedule. Consider both observations. Cite each of these four IDs exactly once in evidence_ids: ' +
-                  JSON.stringify(snapshot.required)
-                : phase === 'after'
-                  ? 'Cite exactly these two observed field IDs once each in evidence_ids: ' +
-                    JSON.stringify(snapshot.required) +
-                    '. Use the independent day and time even when incorrect. Never replace either with quiz IDs. Quiz answers cannot override direct observations.'
-                  : 'Cite only quiz field IDs. No direct observation is available. If the quiz alone cannot demonstrate independent performance, choose insufficient, not fail.',
-              'Keep skill and next_task_id unchanged. Set priority to that skill if practice is needed, otherwise null. Write one concise sentence in Vietnamese explaining the supporting facts or uncertainty.',
-            ].join('\n'),
-            user: snapshot.payload,
-            schemaName: 'placement_rating',
-            jsonSchema: ratingSchema(
-              phase,
-              snapshot.required,
-              this.relay?.active(this.config.env) && skill === 'reading' ? snapshot.ids : undefined,
-            ),
-            temperature: 0,
-            maxTokens: 450,
-          });
+          const { model, value: response } = await withRaterFallback(
+            requested,
+            !this.relay && fallbackEnabled(this.config.env),
+            (name) => {
+              const env = this.config.env;
+              const target =
+                name === requested
+                  ? adapter
+                  : new LiveOpenAiCompatibleAdapter(
+                      env.PLACEMENT_RATER_B_URL!,
+                      env.PLACEMENT_RATER_B_KEY!,
+                      name,
+                      15000,
+                      fetch,
+                      undefined,
+                      { maxRetries: 0, requireExactModel: true },
+                    );
+              return target.generateStructuredJson({
+                system: [
+                  'Predict success without help on a DIFFERENT workplace schedule change, using only the supplied evidence for the requested skill. Do not certify proficiency or infer CEFR.',
+                  'Success requires BOTH day and time. Room and preparation are optional. An independent observation records the teacher checking each required fact against a hidden answer key. correct=true means demonstrated. A miss may be wrong or omitted. No raw answers are needed.',
+                  'For speaking, judge only accurate delivery of facts understood by a listener. Do not assess pronunciation or fluency. For reading, quiz fields are indirect recognition evidence and may involve help. Never infer speaking from a quiz.',
+                  'Prioritize independent performance over quiz totals. A complete required pair supports pass. A missed required fact supports fail. Weigh uncertainty on a NEW task. Use insufficient if evidence is missing, indirect only without adequate support, or inconclusive.',
+                  phase === 'after' && snapshot.required.length === 4
+                    ? 'There are two independent observations. The second_update fields check whether the learner can apply a second change while retaining one detail from an earlier update. Predict success on a new conditional schedule. Consider both observations. Cite each of these four IDs exactly once in evidence_ids: ' +
+                      JSON.stringify(snapshot.required)
+                    : phase === 'after'
+                      ? 'Cite exactly these two observed field IDs once each in evidence_ids: ' +
+                        JSON.stringify(snapshot.required) +
+                        '. Use the independent day and time even when incorrect. Never replace either with quiz IDs. Quiz answers cannot override direct observations.'
+                      : 'Cite only quiz field IDs. No direct observation is available. If the quiz alone cannot demonstrate independent performance, choose insufficient, not fail.',
+                  'Keep skill and next_task_id unchanged. Set priority to that skill if practice is needed, otherwise null. Write one concise sentence in Vietnamese explaining the supporting facts or uncertainty.',
+                ].join('\n'),
+                user: snapshot.payload,
+                schemaName: 'placement_rating',
+                jsonSchema: ratingSchema(
+                  phase,
+                  snapshot.required,
+                  this.relay?.active(this.config.env) && skill === 'reading'
+                    ? snapshot.ids
+                    : undefined,
+                ),
+                temperature: 0,
+                maxTokens: 450,
+              });
+            },
+            async () => {
+              const checked = await this.snapshot(this.db, id, phase, skill);
+              return checked?.hash === snapshot.hash && checked.enrollment === snapshot.enrollment;
+            },
+          );
           const result = output.parse(response.parsedContent);
           if (
             response.model !== model ||

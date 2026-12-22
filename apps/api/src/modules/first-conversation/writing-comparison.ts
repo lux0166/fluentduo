@@ -1,3 +1,4 @@
+import { fallbackEnabled, fallbackModel, withRaterFallback } from './placement-fallback';
 import { publicPlacement, livePlacementEnabled } from '../../shared/config/placement-canary';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -69,6 +70,43 @@ export async function currentComparison(sql: SqlClient, attempt: string, enrollm
     )
   ).rows[0];
   return comparisonSchema.safeParse(row?.result).data;
+}
+
+type Writer = (model: string, prompt: Parameters<Send>[1]) => ReturnType<Send>;
+export async function reviewWriting(
+  data: ReturnType<typeof prepareSubmitted>,
+  requested: string,
+  enabled: boolean,
+  send: Writer,
+  current: () => Promise<boolean>,
+) {
+  if (data.tasks.some((t) => t.words < 15)) return { model: requested, writing: null };
+  try {
+    const { model, value: mark } = await withRaterFallback(
+      requested,
+      enabled,
+      (name) => writing(data, name, send),
+      current,
+    );
+    return {
+      model,
+      writing: {
+        score: mark.score,
+        tasks: mark.tasks.map((t) => ({
+          ...t,
+          points: t.points.map((point) => ({
+            ...point,
+            quote: point.source
+              ? (data.tasks.find((task) => task.id === t.id)?.sentences[point.source - 1]?.text ??
+                null)
+              : null,
+          })),
+        })),
+      },
+    };
+  } catch {
+    return { model: requested, writing: null };
+  }
 }
 
 export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
@@ -145,9 +183,28 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
   );
   const deadline = Date.now() + 98000;
   const signal = AbortSignal.timeout(98000);
-  const send: Send = async (model, prompt) => {
-    const ms = deadline - Date.now();
+  const enabled = fallbackEnabled(env);
+  const current = async () =>
+    Boolean(
+      (
+        await sql.query(
+          `SELECT 1 ${eligible}
+ JOIN placement_writing_comparisons w ON w.attempt_id=p.id AND w.enrollment_id=e.id AND w.consent_version=c.version
+ WHERE p.id=$1 AND e.id=$2 AND w.tries=$3 AND ${unambiguous}
+ AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')`,
+          [job.attempt_id, job.enrollment_id, job.tries],
+        )
+      ).rowCount,
+    );
+  const send: Writer = async (model, prompt) => {
+    // Bound each secondary call (including evidence repairs) inside the original 98s lease budget.
+    const ms = Math.min(
+      deadline - Date.now(),
+      enabled && model !== a ? (model === b ? 18000 : 20000) : 98000,
+    );
     if (ms <= 0) throw Error('Review expired');
+    if (prompt.schemaName === 'placement_sources_v1' && !(await current()))
+      throw Error('Review withdrawn');
     const adapter = new LiveOpenAiCompatibleAdapter(
       url,
       model === a ? ka : kb,
@@ -168,30 +225,13 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
   const pair = await Promise.all(
     models.map(async (model, i) => {
       const previous = prior?.models[i];
-      if (previous?.model === model && previous.writing && prior?.rubric === version)
+      if (
+        previous?.writing &&
+        prior?.rubric === version &&
+        (previous.model === model || (i === 1 && previous.model === fallbackModel))
+      )
         return previous;
-      if (data.tasks.some((t) => t.words < 15)) return { model, writing: null };
-      try {
-        const mark = await writing(data, model, send);
-        return {
-          model,
-          writing: {
-            score: mark.score,
-            tasks: mark.tasks.map((t) => ({
-              ...t,
-              points: t.points.map((point) => ({
-                ...point,
-                quote: point.source
-                  ? (data.tasks.find((task) => task.id === t.id)?.sentences[point.source - 1]
-                      ?.text ?? null)
-                  : null,
-              })),
-            })),
-          },
-        };
-      } catch {
-        return { model, writing: null };
-      }
+      return reviewWriting(data, model, enabled, send, current);
     }),
   );
   const [left, right] = pair.map((r) => r.writing);
