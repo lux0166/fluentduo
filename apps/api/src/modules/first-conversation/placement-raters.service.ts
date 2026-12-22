@@ -351,18 +351,15 @@ export class PlacementRatersService {
             !this.relay && fallbackEnabled(this.config.env),
             (name) => {
               const env = this.config.env;
-              const target =
-                name === requested
-                  ? adapter
-                  : new LiveOpenAiCompatibleAdapter(
-                      env.PLACEMENT_RATER_B_URL!,
-                      env.PLACEMENT_RATER_B_KEY!,
-                      name,
-                      15000,
-                      fetch,
-                      undefined,
-                      { maxRetries: 0, requireExactModel: true },
-                    );
+              let target = adapter;
+              if (name !== requested) {
+                const { PLACEMENT_RATER_B_URL: url, PLACEMENT_RATER_B_KEY: key } = env;
+                if (!url || !key) throw new StaleRating();
+                target = new LiveOpenAiCompatibleAdapter(url, key, name, 15000, fetch, undefined, {
+                  maxRetries: 0,
+                  requireExactModel: true,
+                });
+              }
               return target.generateStructuredJson({
                 system: [
                   'Predict success without help on a DIFFERENT workplace schedule change, using only the supplied evidence for the requested skill. Do not certify proficiency or infer CEFR.',
