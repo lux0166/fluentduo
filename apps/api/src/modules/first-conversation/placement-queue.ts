@@ -1,3 +1,4 @@
+import { livePlacementCanary } from '../../shared/config/placement-canary';
 import type { AppConfig } from '../../shared/config/app-config';
 import type { SqlClient } from '../../shared/database/database';
 import { AppError } from '../../shared/errors/app-error';
@@ -6,7 +7,7 @@ export function workerEnabled(config: AppConfig) {
   const env = config.env;
   return (
     env.PLACEMENT_WORKER_ENABLED &&
-    env.NODE_ENV !== 'production' &&
+    (env.NODE_ENV !== 'production' || livePlacementCanary(env)) &&
     env.FIRST_CONVERSATION_ENABLED &&
     env.FIRST_CONVERSATION_ASSESSMENT_ENABLED
   );

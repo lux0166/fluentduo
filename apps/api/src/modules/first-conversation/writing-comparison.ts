@@ -1,3 +1,4 @@
+import { livePlacementCanary } from '../../shared/config/placement-canary';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -71,7 +72,7 @@ export async function currentComparison(sql: SqlClient, attempt: string, enrollm
 
 export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
   if (
-    env.NODE_ENV !== 'development' ||
+    (env.NODE_ENV !== 'development' && !livePlacementCanary(env)) ||
     !env.PLACEMENT_DUAL_WRITING_ENABLED ||
     !env.PLACEMENT_PILOT_ENABLED ||
     !env.AI_ENABLED ||

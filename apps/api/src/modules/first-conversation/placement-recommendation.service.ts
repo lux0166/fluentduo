@@ -1,3 +1,4 @@
+import { livePlacementCanary } from '../../shared/config/placement-canary';
 import { admitsPlacement, isolatedPlacementQa } from './placement-start.policy';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfig } from '../../shared/config/app-config';
@@ -28,7 +29,7 @@ export class PlacementRecommendationService {
   enabled() {
     const env = this.config.env;
     return (
-      (env.NODE_ENV !== 'production' || isolatedPlacementQa(env)) &&
+      (env.NODE_ENV !== 'production' || isolatedPlacementQa(env) || livePlacementCanary(env)) &&
       env.PLACEMENT_EVIDENCE_ENABLED &&
       env.PLACEMENT_PILOT_ENABLED &&
       env.FIRST_CONVERSATION_ENABLED &&

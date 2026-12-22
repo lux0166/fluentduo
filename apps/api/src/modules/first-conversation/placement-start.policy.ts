@@ -1,3 +1,4 @@
+import { livePlacementCanary } from '../../shared/config/placement-canary';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -44,7 +45,7 @@ export function isolatedPlacementQa(env: BankEnv) {
 // Apply only to new attempts. Resumes and submissions use the persisted attempt ID.
 export function admitsPlacement(env: AppConfig['env'], studentId: string) {
   return (
-    (env.NODE_ENV !== 'production' || isolatedPlacementQa(env)) &&
+    (env.NODE_ENV !== 'production' || isolatedPlacementQa(env) || livePlacementCanary(env)) &&
     env.PLACEMENT_PILOT_ENABLED &&
     env.PLACEMENT_STUDENT_IDS.includes(studentId)
   );

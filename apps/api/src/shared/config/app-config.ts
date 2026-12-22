@@ -1,3 +1,4 @@
+import { livePlacementCanary } from './placement-canary';
 import { z } from 'zod';
 
 const studentIds = z
@@ -266,6 +267,7 @@ const envSchema = z
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
     PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
+    PLACEMENT_CANARY_TEACHER_ID: emptyToUndefined(z.uuid().optional()),
     PLACEMENT_ISOLATED_QA: booleanEnv('false'),
     PLACEMENT_BANK_SHA256: emptyToUndefined(
       z
@@ -834,6 +836,8 @@ export class AppConfig {
     ) {
       throw new Error('TRUST_PROXY_HOPS must be set explicitly in production');
     }
+    if (result.data.PLACEMENT_CANARY_TEACHER_ID && !livePlacementCanary(result.data))
+      throw new Error('Invalid placement canary configuration');
     this.env = result.data;
   }
 }

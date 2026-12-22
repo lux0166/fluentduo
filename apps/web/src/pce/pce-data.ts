@@ -2218,9 +2218,11 @@ export async function loadPlacement(lessonId: string, signal: AbortSignal) {
   }
 }
 
-// Only local development and a deliberately selected test build can load pilot forms.
+// Keep pilot forms off in ordinary production builds.
 export const placementUiEnabled =
-  import.meta.env?.DEV || import.meta.env?.MODE === 'placement-test';
+  import.meta.env?.DEV ||
+  import.meta.env?.MODE === 'placement-test' ||
+  import.meta.env?.MODE === 'placement-canary';
 const placementReasons = new Map([
   [
     'warm-up',

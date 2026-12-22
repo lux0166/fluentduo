@@ -1,3 +1,4 @@
+import { livePlacementCanary } from '../../shared/config/placement-canary';
 import { currentComparison } from './writing-comparison';
 import { admitsPlacement, challengeEnabled, isolatedPlacementQa } from './placement-start.policy';
 import { PlacementRatersService, liveRubric } from './placement-raters.service';
@@ -75,7 +76,7 @@ export class PlacementVerificationService {
     const env = this.config.env;
     if (
       !env.PLACEMENT_PILOT_ENABLED ||
-      (env.NODE_ENV === 'production' && !isolatedPlacementQa(env)) ||
+      (env.NODE_ENV === 'production' && !isolatedPlacementQa(env) && !livePlacementCanary(env)) ||
       !env.FIRST_CONVERSATION_ENABLED ||
       !env.FIRST_CONVERSATION_ASSESSMENT_ENABLED
     )
@@ -99,6 +100,8 @@ export class PlacementVerificationService {
       ).rows[0],
     );
     if (env.NODE_ENV === 'production' && !admitsPlacement(env, lesson.student_id))
+      throw new AppError(404, 'NOT_FOUND');
+    if (livePlacementCanary(env) && lesson.teacher_id !== env.PLACEMENT_CANARY_TEACHER_ID)
       throw new AppError(404, 'NOT_FOUND');
     const teacher =
       actor.roles.includes('teacher') &&
