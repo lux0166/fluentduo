@@ -10,6 +10,7 @@ import { FirstConversationEntry } from './first-conversation-entry';
 import {
   generateStudentPceRoadmap,
   loadStudentPceRoadmap,
+  placementRoadmapStep,
   type PceRoadmapResponse,
 } from './pce/pce-data';
 import { StudentRoadmapContent } from './pce/student-roadmap-view';
@@ -186,7 +187,9 @@ export function RecommendedPaidPackageCard({
   course,
   catalogPath = '/student/khoa-hoc',
   variant = 'card',
+  verifyAtFirstLesson = false,
 }: {
+  verifyAtFirstLesson?: boolean;
   course: CatalogCourse;
   catalogPath?: string | undefined;
   variant?: 'card' | 'strip' | undefined;
@@ -203,6 +206,12 @@ export function RecommendedPaidPackageCard({
           <p className="m-0 text-xs text-muted-foreground tabular-nums">
             {course.package_units} buổi 1–1 · {formatVnd(course.price_vnd)}
           </p>
+          {verifyAtFirstLesson && (
+            <p className="m-0 text-sm text-muted-foreground">
+              Đăng ký trực tiếp, bạn sẽ dành 15–20 phút đầu buổi chính thức đầu tiên để xác minh Đọc
+              và Nói.
+            </p>
+          )}
         </div>
         <Button
           variant="outline"
@@ -432,6 +441,7 @@ export function StudentStartPanel({
         course={nextPaidCourse}
         catalogPath={catalogPath}
         variant="strip"
+        verifyAtFirstLesson={!!placementRoadmapStep(roadmap)?.provisional}
       />
     ) : undefined;
 

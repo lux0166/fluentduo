@@ -193,9 +193,56 @@ export class PceAsyncTriggerService
     this.allInFlight.add(taskPromise);
   }
 
+  // Reconcile committed classroom decisions with drafts created before verification.
+  // The decision remains discoverable across restarts. Never auto-publish or replace
+  // a reviewed draft, a transferred course, or a teacher's subsequent revision.
+  async refreshVerifiedEnrollment(students: readonly string[] | null) {
+    if (this.shuttingDown || students?.length === 0) return;
+    const target = (
+      await this.db.query<{
+        enrollment: string;
+        student: string;
+        decision: string;
+        draft: string | null;
+      }>(
+        `
+    SELECT e.id AS enrollment,e.student_id AS student,d.id AS decision,
+           m.id::text || ':' || m.version::text AS draft
+    FROM enrollments e
+    JOIN enrollment_requests r ON r.enrollment_id=e.id AND r.student_id=e.student_id
+      AND r.status='approved' AND r.request_kind IN ('trial','standard')
+    JOIN lessons l ON l.enrollment_id=e.id AND l.status IN ('completed','scheduled')
+    JOIN placement_attempts p ON p.student_id=e.student_id AND p.state IN ('submitted','closed')
+    JOIN placement_decisions d ON d.attempt_id=p.id AND d.evidence_version=p.revision
+      AND d.status='confirmed' AND d.reviewer_id IS NOT NULL
+      AND d.recommendation->>'scope'='reading_speaking' AND d.recommendation->>'lesson_id'=l.id::text
+    LEFT JOIN curriculum_frameworks f ON f.enrollment_id=e.id AND f.student_id=e.student_id AND f.status<>'superseded'
+    LEFT JOIN curriculum_modules m ON m.framework_id=f.id AND m.module_index=1
+    WHERE e.status='active' AND ($1::uuid[] IS NULL OR e.student_id=ANY($1))
+      AND (r.request_kind='trial' OR NOT EXISTS (
+        SELECT 1 FROM enrollment_requests t WHERE t.student_id=e.student_id AND t.request_kind='trial' AND t.status='approved'))
+      AND (m.id IS NULL OR (m.status IN ('outlined','pending_review') AND m.version<=2
+        AND m.synced_plan_id IS NULL AND m.placement_decision_id IS NULL AND m.adapted_from_evaluation_id IS NULL))
+      AND NOT EXISTS (SELECT 1 FROM pce_generation_jobs j WHERE j.enrollment_id=e.id AND j.stage='stage_2_module'
+        AND ((j.status='generating' AND j.started_at>now()-interval '10 minutes')
+          OR (j.status='failed' AND j.updated_at>now()-interval '1 minute')))
+      AND (SELECT count(*) FROM pce_generation_jobs j WHERE j.enrollment_id=e.id AND j.stage='stage_2_module'
+        AND j.started_at>=d.reviewed_at)<3
+    ORDER BY d.reviewed_at LIMIT 1`,
+        [students],
+      )
+    ).rows[0];
+    if (target)
+      await this.triggerStage2Module1(target.enrollment, target.student, {
+        decision: target.decision,
+        draft: target.draft,
+      });
+  }
+
   async triggerStage2Module1(
     enrollmentId: string,
     studentId: string,
+    expected?: { decision: string; draft: string | null },
   ): Promise<PceAsyncEnqueueResult> {
     const key = `stage_2_module:${enrollmentId}`;
     const existing = this.inFlightByKey.get(key);
@@ -229,7 +276,9 @@ export class PceAsyncTriggerService
     });
 
     this.scheduleDetached(key, jobId, async () => {
-      const res = await this.planner.triggerStage2Module1(enrollmentId, studentId);
+      const res = expected
+        ? await this.planner.triggerStage2Module1(enrollmentId, studentId, { expected })
+        : await this.planner.triggerStage2Module1(enrollmentId, studentId);
       return { moduleId: res?.module_id ?? null };
     });
 

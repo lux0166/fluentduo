@@ -1,12 +1,14 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Actor } from '../../shared/authorization/actor';
 import { requireRole } from '../../shared/authorization/actor';
+import { admitsPlacement } from './placement-start.policy';
 import { AppConfig } from '../../shared/config/app-config';
 import { Database } from '../../shared/database/database';
 import type { SqlClient, Transaction } from '../../shared/database/database';
 import { AppError, checkVersion, required } from '../../shared/errors/app-error';
 import { Idempotency } from '../../shared/idempotency/idempotency';
 import { PLACEHOLDER_STUDENT_MOTIVATIONS } from '../admissions/admissions.schemas';
+import { enqueuePlacement, workerEnabled } from './placement-queue';
 import { AiPlacementGeneratorService } from './ai-assessment.generator';
 import { applyQuickEvidence, type QuickEvidence } from './assessment.policy';
 import { FirstConversationAssessmentService } from './assessment.service';
@@ -46,6 +48,8 @@ type SessionRow = {
   version: number;
   goal_hint: string | null;
   assessment_consent: boolean;
+  active_attempt_id?: string | null;
+  has_placement_attempt: boolean;
   assessment_mode?: OnboardingAssessmentMode;
   policy_skip_reason?: string | null;
   ai_profile_summary?: AiProfileSummary | null;
@@ -265,6 +269,8 @@ export class FirstConversationService {
       `SELECT s.step,s.offer_pending,s.answers,s.proposal,s.version,
          s.assessment_mode,s.policy_skip_reason,s.ai_profile_summary,
          q.consent_at IS NOT NULL AS assessment_consent,
+         q.active_attempt_id IS NOT NULL AS has_placement_attempt,
+         CASE WHEN q.submitted_at IS NOT NULL THEN q.active_attempt_id END AS active_attempt_id,
          CASE
            WHEN s.answers ? 'scenario'
              OR a.motivation IS NULL
@@ -308,13 +314,21 @@ export class FirstConversationService {
        JOIN user_roles r ON r.user_id = u.id AND r.role = 'student'
        WHERE u.id = $1
          AND u.status = 'active'
-         AND NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = u.id)
+         AND (
+           NOT EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = u.id)
+           OR ($2::boolean
+               AND (SELECT count(*) FROM enrollments e WHERE e.student_id = u.id AND e.status='active') = 1
+               AND NOT EXISTS (SELECT 1 FROM placement_attempts p WHERE p.student_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM first_conversation_assessments a WHERE a.student_id = u.id))
+         )
        LIMIT 1`,
-      [studentId],
+      [studentId, this.assessments.enabled() && admitsPlacement(this.config.env, studentId)],
     );
     if (!eligible.rows[0]) return undefined;
     const defaultMode: OnboardingAssessmentMode =
-      this.aiGenerator && (await this.aiGenerator.isLiveAiAvailable()) ? 'ai_unique' : 'full';
+      this.aiGenerator && (await this.aiGenerator.canStartPlacement(studentId, true))
+        ? 'ai_unique'
+        : 'full';
     await this.db.query(
       `INSERT INTO first_conversation_sessions(student_id, admission_id, assessment_mode)
        VALUES ($1, NULL, $2)
@@ -337,10 +351,10 @@ export class FirstConversationService {
     const assessmentEnabled = this.assessments.enabled();
     const inAssessmentStage =
       session.step === 'portrait' || session.step === 'proposal' || session.step === 'completed';
-    const aiPlacementStatus =
+    const aiPlacementAvailable =
       assessmentEnabled && inAssessmentStage && this.aiGenerator
-        ? await this.aiGenerator.isAiPlacementAvailable()
-        : { available: false, mode: 'unavailable' as const };
+        ? session.has_placement_attempt || (await this.aiGenerator.canStartPlacement(actor.id))
+        : false;
     const assessment =
       assessmentEnabled && inAssessmentStage
         ? await this.assessments.evidence(this.db, actor.id)
@@ -359,7 +373,7 @@ export class FirstConversationService {
       assessment_consent: session.assessment_consent,
       guidance,
       assessment_enabled: assessmentEnabled,
-      ai_assessment_available: aiPlacementStatus.available,
+      ai_assessment_available: aiPlacementAvailable,
       assessment_revision: assessmentRevision,
       assessment_pending: assessment?.pending ?? false,
       assessment_mode: assessmentMode,
@@ -377,7 +391,7 @@ export class FirstConversationService {
     const liveAiDefault =
       this.aiGenerator &&
       (input.action === 'answer' || input.action === 'skip_context') &&
-      (await this.aiGenerator.isLiveAiAvailable());
+      (await this.aiGenerator.canStartPlacement(actor.id, true));
     await this.idempotency.execute(
       actor,
       'student:first-conversation',
@@ -448,6 +462,10 @@ export class FirstConversationService {
             trigger: 'first_conversation:complete_retry',
             upgradeFallbackOnly: true,
           };
+        }
+        if (stage1TriggerOptions && current.active_attempt_id && workerEnabled(this.config)) {
+          await enqueuePlacement(tx, current.active_attempt_id);
+          stage1TriggerOptions = null;
         }
         return { status: 204, body: null };
       },

@@ -31,6 +31,7 @@ import {
   isAudioAssetMime,
   isPdfAssetMime,
   loadTeacherPceReviewQueue,
+  placementTopic,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
   parseObjectivesText,
@@ -120,7 +121,10 @@ export function TeacherReviewCard({
 
   const [title, setTitle] = useState(stripModulePrefix(mod.title));
   const [objectivesText, setObjectivesText] = useState(mod.learning_objectives.join('\n'));
-  const [topicsText, setTopicsText] = useState(mod.topics.join(', '));
+  const task = mod.module_index === 1 ? placementTopic(mod.topics) : undefined;
+  const [topicsText, setTopicsText] = useState(
+    mod.topics.filter((topic) => !task || !placementTopic([topic])).join(', '),
+  );
   const [reviewNote, setReviewNote] = useState('');
   const [localError, setLocalError] = useState('');
 
@@ -140,6 +144,7 @@ export function TeacherReviewCard({
     const trimmedTitle = title.trim();
     const parsedObjectives = parseObjectivesText(objectivesText);
     const parsedTopics = parseTopicsText(topicsText);
+    if (task) parsedTopics.unshift(task);
     const trimmedNote = reviewNote.trim();
 
     if (action === 'approve') {
@@ -208,6 +213,14 @@ export function TeacherReviewCard({
         </div>
       </div>
 
+      {task && (
+        <Alert variant="info">
+          <AlertDescription>
+            Đối chiếu kết quả Đọc và Nói trước khi duyệt. Nếu phiếu xác minh đã thay đổi, hãy tạo
+            lại bản nháp. Lộ trình đã công bố từ cùng phiếu sẽ được giữ nguyên.
+          </AlertDescription>
+        </Alert>
+      )}
       {mod.adaptation_notes && (
         <Alert variant="info" data-testid="pce-adaptation-notes">
           <AlertDescription>{mod.adaptation_notes}</AlertDescription>
@@ -673,6 +686,7 @@ export function TeacherReviewQueue({ user }: { user: User }) {
     } catch (caught) {
       const isConflict =
         caught instanceof ApiError && (caught.status === 409 || caught.code === 'VERSION_CONFLICT');
+      if (isConflict) reload();
       setItemErrors((prev) => ({
         ...prev,
         [moduleId]: { message: errorMessage(caught), conflict: isConflict },

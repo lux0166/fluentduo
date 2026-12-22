@@ -27,7 +27,11 @@ import {
   ScenarioFields,
 } from './first-conversation-fields';
 import { MotionSettings } from './motion-settings';
-import { invalidateStudentPceRoadmapCache } from './pce/pce-data';
+import {
+  invalidateStudentPceRoadmapCache,
+  placementRoadmapStep,
+  type PceRoadmapResponse,
+} from './pce/pce-data';
 import { StudentRoadmapView } from './pce/student-roadmap-view';
 import { PublicStatus } from './public-page';
 import {
@@ -167,6 +171,7 @@ function ConversationStep({
         ? 'quick'
         : 'full',
   );
+  const [placementRoadmap, setPlacementRoadmap] = useState<PceRoadmapResponse | null>(null);
   const [pceRoadmapLoaded, setPceRoadmapLoaded] = useState(Boolean(session.stage1_framework_id));
   const { offer: trialOffer } = useTrialOffer(
     `proposal:${session.version}:${session.stage1_framework_id ?? 'none'}`,
@@ -627,7 +632,7 @@ function ConversationStep({
           {chapter === 2 && (
             <>
               <p className="first-conversation-proposal-label">{assessmentLabel}</p>
-              {hasNewEvidence && (
+              {hasNewEvidence && !placementRoadmapStep(placementRoadmap) && (
                 <p role="status">
                   Kết quả đánh giá đã thay đổi. Bạn có thể cập nhật đề xuất khi muốn.
                 </p>
@@ -640,6 +645,7 @@ function ConversationStep({
                 aiProfileSummary={session.ai_profile_summary}
                 variant="proposal"
                 onFrameworkChange={setPceRoadmapLoaded}
+                onRoadmapChange={setPlacementRoadmap}
               />
               {proposal && !hasPceRoadmap && (
                 <>
@@ -693,7 +699,7 @@ function ConversationStep({
                       >
                         Xem kết quả đánh giá
                       </Link>
-                      {hasNewEvidence && (
+                      {hasNewEvidence && !placementRoadmapStep(placementRoadmap) && (
                         <button
                           type="button"
                           className="link-button first-conversation-secondary"

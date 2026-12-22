@@ -1,3 +1,8 @@
+import {
+  personalizeModule,
+  personalizeRoadmap,
+  type Recommendation,
+} from '../domain/placement-evidence.policy';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { AiProviderRegistry } from '../../ai/infrastructure/ai-provider';
@@ -733,6 +738,7 @@ function buildDynamicFallbackRoadmap(params: {
 }
 
 function buildDynamicFallbackModule1(params: {
+  placement?: Recommendation | undefined;
   profile: LearnerGapProfile;
   envelope: DifficultyEnvelope;
   retrieval: RetrievalBundle;
@@ -744,8 +750,12 @@ function buildDynamicFallbackModule1(params: {
   const { profile, envelope, retrieval, moduleOutline, courseTitle, teacherGuidance, rubric } =
     params;
 
-  const focusSkills: Skill[] =
-    moduleOutline?.focus_skills && moduleOutline.focus_skills.length > 0
+  // A preview can predate verification. Use the confirmed task throughout this
+  // short module, keeping task identifiers out of learner-facing text.
+  const rec = params.placement;
+  const focusSkills: Skill[] = rec
+    ? [rec.skill]
+    : moduleOutline?.focus_skills && moduleOutline.focus_skills.length > 0
       ? [...moduleOutline.focus_skills]
       : profile.goal_synthesis.focus_skills.slice(0, 2);
 
@@ -758,8 +768,11 @@ function buildDynamicFallbackModule1(params: {
   )
     .filter(Boolean)
     .slice(0, 6);
-  const topics =
-    rawTopics.length > 0
+  const topics = rec
+    ? rec.skill === 'speaking'
+      ? ['Xác nhận lịch họp', 'Sửa lời nhắn', 'Đổi lịch không gợi ý']
+      : ['Đọc lời mời họp', 'Đối chiếu thông báo', 'Chọn lịch có hiệu lực']
+    : rawTopics.length > 0
       ? rawTopics
       : focusSkills.map((s) => `${s}_${envelope.target_cefr.toLowerCase()}`);
 
@@ -772,8 +785,9 @@ function buildDynamicFallbackModule1(params: {
   const uniqueObjectives = Array.from(
     new Set(baseObjectives.map((o) => o.trim()).filter(Boolean)),
   ).slice(0, 4);
-  const learningObjectives =
-    uniqueObjectives.length > 0
+  const learningObjectives = rec
+    ? [rec.goal, rec.success_criterion]
+    : uniqueObjectives.length > 0
       ? uniqueObjectives
       : [
           clampWords(
@@ -864,10 +878,11 @@ function buildDynamicFallbackModule1(params: {
   const generatedItems: PceGeneratedPackageItem[] = [];
   for (const slot of retrieval.missingSlots) {
     for (let c = 0; c < slot.count; c += 1) {
-      const rawTopic =
-        slot.suggested_topics[c % Math.max(1, slot.suggested_topics.length)] ??
-        topics[0] ??
-        slot.skill;
+      const rawTopic = rec
+        ? (topics[c % topics.length] ?? rec.title)
+        : (slot.suggested_topics[c % Math.max(1, slot.suggested_topics.length)] ??
+          topics[0] ??
+          slot.skill);
       const topicLabel = humanizeTopic(rawTopic) || SKILL_VI[slot.skill];
       generatedItems.push({
         item_kind: slot.skill === 'speaking' ? 'speaking_drill' : `${slot.skill}_practice`,
@@ -1309,6 +1324,7 @@ export class PceContentGeneratorService {
   }
 
   async generateStage1Roadmap(params: {
+    placement?: Recommendation | undefined;
     profile: LearnerGapProfile;
     envelopes: readonly DifficultyEnvelope[];
     answers?: ConversationAnswers | undefined;
@@ -1331,6 +1347,7 @@ export class PceContentGeneratorService {
       deepDiagnostic: params.deepDiagnostic,
       verifiedMaterials: params.verifiedMaterials,
     });
+    if (params.placement) personalizeRoadmap(fallbackRoadmap, params.placement);
     const fallbackSummary = buildCompactProfileSummary({
       profile: params.profile,
       answers: params.answers,
@@ -1611,6 +1628,7 @@ export class PceContentGeneratorService {
   }
 
   async generateStage2Module1(params: {
+    placement?: Recommendation | undefined;
     profile: LearnerGapProfile;
     envelope: DifficultyEnvelope;
     retrieval: RetrievalBundle;
@@ -1626,7 +1644,8 @@ export class PceContentGeneratorService {
     practiceValidation: ContentValidationReport;
     rubric: ExamQuestionRubric;
   }> {
-    const primarySkill = params.profile.goal_synthesis.focus_skills[0] ?? 'speaking';
+    const primarySkill =
+      params.placement?.skill ?? params.profile.goal_synthesis.focus_skills[0] ?? 'speaking';
     const rubric = buildDefaultRubricForQuestion(
       primarySkill === 'listening' || primarySkill === 'reading' ? 'writing' : primarySkill,
       params.profile.goal_synthesis.primary_goal === 'ielts' ? 'ielts' : 'general',
@@ -1634,6 +1653,7 @@ export class PceContentGeneratorService {
     );
 
     const fallback = buildDynamicFallbackModule1({
+      placement: params.placement,
       profile: params.profile,
       envelope: params.envelope,
       retrieval: params.retrieval,
@@ -1643,6 +1663,20 @@ export class PceContentGeneratorService {
       rubric,
     });
 
+    if (params.placement) {
+      const rec = params.placement;
+      personalizeModule(fallback.moduleDraft, rec);
+      fallback.generatedItems.unshift({
+        item_kind: rec.skill === 'speaking' ? 'speaking_drill' : 'reading_practice',
+        skill: rec.skill,
+        title: rec.title,
+        cefr_level: params.envelope.target_cefr,
+        instructions: rec.success_criterion,
+        prompt: rec.activity,
+        target_topics: [rec.task_id],
+        estimated_minutes: 8,
+      });
+    }
     const retrievedValidationItems = params.retrieval.retrieved.map((r) => ({
       id: r.entry.id,
       title: r.entry.title,
@@ -1653,6 +1687,8 @@ export class PceContentGeneratorService {
     }));
 
     const computeProvenance = (usedAiLive: boolean): PcePackageProvenance => {
+      if (params.placement)
+        return params.retrieval.retrieved.length ? 'hybrid' : 'deterministic_fallback';
       if (params.retrieval.retrieved.length > 0 && params.retrieval.missingTotal === 0) {
         return 'bank_only';
       }

@@ -156,6 +156,7 @@ export function AiResultsView({
   const [showDraft, setShowDraft] = useState(false);
 
   const shortCode = formatAiExamShortCode(evaluation.generation_id);
+  const isPilot = Boolean(view.attempt_id);
   const isFallbackGrading = evaluation.provenance === 'objective_only_fallback';
   const framework = roadmap?.framework ?? null;
   const isRoadmapFallback = framework?.provenance === 'deterministic_fallback';
@@ -227,8 +228,8 @@ export function AiResultsView({
   }, [allPassages]);
 
   const hasAnyTranslation = useMemo(
-    () => allPassages.some((p) => Boolean(p.translation_vi)),
-    [allPassages],
+    () => !isPilot && allPassages.some((p) => Boolean(p.translation_vi)),
+    [allPassages, isPilot],
   );
 
   const visibleReviewPassages = useMemo(() => {
@@ -299,7 +300,7 @@ export function AiResultsView({
           className="aw-trf-tab"
           onClick={() => onTabChange('review')}
         >
-          Đáp án và giải thích ({exam.questions.length} câu)
+          {isPilot ? 'Bài đã nộp' : 'Đáp án và giải thích'} ({exam.questions.length} câu)
         </button>
       </div>
 
@@ -326,7 +327,13 @@ export function AiResultsView({
                   data-state={isFallbackGrading ? 'fallback' : 'live'}
                   data-testid="ai-grading-provenance"
                 >
-                  {isFallbackGrading ? 'Đã chấm trắc nghiệm · Chờ chấm bài Viết' : 'Đã chấm xong'}
+                  {isPilot && evaluation.writing.status === 'scored'
+                    ? 'Kết quả sơ bộ · Cần giáo viên xác minh'
+                    : !isFallbackGrading
+                      ? 'Đã chấm xong'
+                      : isPilot && evaluation.writing.status !== 'pending_ai_retry'
+                        ? 'Điểm trắc nghiệm tạm thời'
+                        : 'Đã chấm trắc nghiệm · Chờ chấm bài Viết'}
                 </span>
               </div>
             </div>
@@ -340,7 +347,11 @@ export function AiResultsView({
                 <span className="aw-trf-kpi-sub">{evaluation.total_percent}% đúng</span>
               </div>
               <div className="aw-trf-kpi">
-                <span className="aw-trf-kpi-label">Bài Viết</span>
+                <span className="aw-trf-kpi-label">
+                  {isPilot && evaluation.writing.status === 'scored'
+                    ? 'Bài Viết sơ bộ'
+                    : 'Bài Viết'}
+                </span>
                 <span className="aw-trf-kpi-value">
                   {evaluation.writing.status === 'scored' && evaluation.writing.score !== null
                     ? `${evaluation.writing.score}/100`
@@ -352,7 +363,11 @@ export function AiResultsView({
                       ? `${evaluation.writing.word_count} từ · Task 1 + Task 2`
                       : `${evaluation.writing.cefr ?? evaluation.indicative_band}, ${evaluation.writing.word_count} từ`
                     : evaluation.writing.status === 'pending_ai_retry'
-                      ? 'Chờ chấm lại'
+                      ? isPilot
+                        ? view.grading_state === 'retryable'
+                          ? 'Chưa chấm được'
+                          : 'Đang chờ chấm'
+                        : 'Chờ chấm lại'
                       : 'Chưa chấm'}
                 </span>
               </div>
@@ -366,7 +381,38 @@ export function AiResultsView({
             </div>
           </section>
 
-          {isFallbackGrading && onRetryGrading && (
+          {isPilot &&
+            (view.grading_state === 'running' ||
+              view.grading_state === 'pending' ||
+              view.grading_state === 'retryable') && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--aw-border)] bg-[color:var(--aw-canvas)] px-4 py-3 text-sm"
+                role="status"
+              >
+                <div className="flex flex-col gap-1">
+                  <strong>
+                    {view.grading_state === 'retryable'
+                      ? 'Bài viết đã lưu, chưa chấm được'
+                      : 'Đã nhận bài viết, đang chờ chấm'}
+                  </strong>
+                  <span>
+                    Bạn có thể xem lộ trình ngay. Sau khi ghi danh, bạn có thể đồng ý chấm bài trong
+                    mục Quyền riêng tư AI.
+                  </span>
+                </div>
+                {view.grading_state === 'retryable' && onRetryGrading && (
+                  <button
+                    className="journey-button button-outline"
+                    type="button"
+                    disabled={busy || retryingGrading}
+                    onClick={onRetryGrading}
+                  >
+                    Thử chấm lại bài viết
+                  </button>
+                )}
+              </div>
+            )}
+          {!isPilot && isFallbackGrading && onRetryGrading && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color:var(--aw-amber-border)] bg-[color:var(--aw-amber-soft)] px-4 py-3">
               <span className="text-xs font-medium text-[color:var(--aw-amber)]">
                 Bài làm và bài viết đã được lưu. Chọn chấm lại để nhận điểm chi tiết 4 tiêu chí.
@@ -612,7 +658,11 @@ export function AiResultsView({
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[color:var(--aw-border)] pb-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <h3 className="aw-trf-section-title">Đánh giá bài Viết</h3>
+                  <h3 className="aw-trf-section-title">
+                    {isPilot && evaluation.writing.status === 'scored'
+                      ? 'Đánh giá sơ bộ bài Viết'
+                      : 'Đánh giá bài Viết'}
+                  </h3>
                   <span className="text-xs text-[color:var(--aw-muted)]">
                     {activeWritingTaskEval
                       ? `${activeWritingTaskEval.title_vi} (${Math.round(activeWritingTaskEval.weight * 100)}%)`
@@ -772,7 +822,7 @@ export function AiResultsView({
                   <p className="m-0 text-xs leading-relaxed text-[color:var(--aw-text)]">
                     {displayedWritingFeedback}
                   </p>
-                  {displayedWritingStatus === 'pending_ai_retry' && onRetryGrading && (
+                  {!isPilot && displayedWritingStatus === 'pending_ai_retry' && onRetryGrading && (
                     <button
                       type="button"
                       className="journey-button button-outline quick-check-fit"
@@ -869,7 +919,7 @@ export function AiResultsView({
                     className="journey-button button-outline"
                     onClick={() => onTabChange('review')}
                   >
-                    Xem đáp án {exam.questions.length} câu
+                    {isPilot ? 'Xem bài đã nộp' : 'Xem đáp án'} {exam.questions.length} câu
                   </button>
                 </div>
                 <span className="text-xs text-[color:var(--aw-muted)]">
@@ -1008,7 +1058,7 @@ export function AiResultsView({
                       <p className="aw-cbt-passage-body" data-wide="true" lang="en">
                         {renderReviewPassageBody(passage)}
                       </p>
-                      {showTranslation && passage.translation_vi && (
+                      {!isPilot && showTranslation && passage.translation_vi && (
                         <div className="rounded-md border border-[color:var(--aw-border)] bg-[color:var(--aw-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-[color:var(--aw-muted)]">
                           <strong className="mb-1 block font-semibold text-[color:var(--aw-text)]">
                             Bản dịch tiếng Việt:
@@ -1032,14 +1082,16 @@ export function AiResultsView({
             >
               Tất cả ({exam.questions.length})
             </button>
-            <button
-              type="button"
-              className="aw-review-filter-btn"
-              data-active={reviewFilter === 'wrong' ? 'true' : undefined}
-              onClick={() => setReviewFilter('wrong')}
-            >
-              Câu sai ({wrongCount})
-            </button>
+            {!isPilot && (
+              <button
+                type="button"
+                className="aw-review-filter-btn"
+                data-active={reviewFilter === 'wrong' ? 'true' : undefined}
+                onClick={() => setReviewFilter('wrong')}
+              >
+                Câu sai ({wrongCount})
+              </button>
+            )}
             {availableSectionFilters.map((tab) => (
               <button
                 key={tab.id}
@@ -1060,7 +1112,7 @@ export function AiResultsView({
               </div>
             ) : (
               filteredQuestions.map((q) => {
-                const review = q.review;
+                const review = isPilot ? undefined : q.review;
                 const isCorrect = Boolean(review?.is_correct);
                 const linkedPassage = q.passage_id ? passageById.get(q.passage_id) : undefined;
                 return (
@@ -1116,10 +1168,11 @@ export function AiResultsView({
                     <div className="grid gap-2 sm:grid-cols-2">
                       {q.options.map((opt) => {
                         const isRightOpt = review?.correct_answer === opt.key;
-                        const isPickedOpt = review?.user_answer === opt.key;
+                        const isPickedOpt =
+                          (isPilot ? session.responses[q.id] : review?.user_answer) === opt.key;
                         const reviewTone = isRightOpt
                           ? 'correct'
-                          : isPickedOpt
+                          : isPickedOpt && !isPilot
                             ? 'wrong'
                             : undefined;
                         return (
@@ -1129,7 +1182,7 @@ export function AiResultsView({
                             data-review={reviewTone}
                             data-correct={isRightOpt ? 'true' : undefined}
                             data-selected={isPickedOpt ? 'true' : undefined}
-                            data-wrong={isPickedOpt && !isRightOpt ? 'true' : undefined}
+                            data-wrong={reviewTone === 'wrong' ? 'true' : undefined}
                           >
                             <span className="flex min-w-0 flex-1 items-center gap-2.5" lang="en">
                               <span className="aw-opt-key" aria-hidden="true">
@@ -1143,7 +1196,10 @@ export function AiResultsView({
                               </span>
                             )}
                             {isPickedOpt && !isRightOpt && (
-                              <span className="aw-review-choice-tag shrink-0" data-tone="wrong">
+                              <span
+                                className="aw-review-choice-tag shrink-0"
+                                data-tone={isPilot ? undefined : 'wrong'}
+                              >
                                 Bạn chọn
                               </span>
                             )}

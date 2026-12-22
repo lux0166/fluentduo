@@ -9,6 +9,7 @@ import {
   findSpotlightItemId,
   formatRelativeTargetDate,
   formatVersionOptionLabel,
+  milestoneProgressPercent,
   resolveMilestoneState,
   skillScoreMap,
 } from '../src/learner-roadmap-utils';
@@ -379,4 +380,16 @@ test('filterMilestones and formatVersionOptionLabel return exact subsets and opt
     formatVersionOptionLabel(makePlan({ revision: 1, status: 'retired', published_at: null })),
     'Phiên bản 1 · Phiên bản trước',
   );
+});
+
+test('milestone percentages require a measured ratio or a completed milestone', () => {
+  for (const state of ['in_progress', 'not_started', 'overdue'] as const) {
+    assert.equal(milestoneProgressPercent(state, undefined, undefined, null, null), null);
+    assert.equal(milestoneProgressPercent(state, undefined, 2, 40, 80), null);
+    assert.equal(milestoneProgressPercent(state, 0, 2, null, null), 0);
+    assert.equal(milestoneProgressPercent(state, 1, 3, null, null), 33);
+    assert.equal(milestoneProgressPercent(state, undefined, undefined, 40, 80), 50);
+    assert.equal(milestoneProgressPercent(state, undefined, undefined, 90, 80), 100);
+  }
+  assert.equal(milestoneProgressPercent('completed', undefined, undefined, null, null), 100);
 });

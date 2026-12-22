@@ -2301,3 +2301,43 @@ test('in-shell /student/de-xuat/giao-vien/:id renders Brand Orange 2-column stic
     },
   ]);
 });
+
+test('studentCanBookDirect with provisional roadmap keeps trial and paid routes available', async ({
+  page,
+}) => {
+  const roadmap = makeSampleRoadmap();
+  const first = roadmap.framework.roadmap.module_outlines[0];
+  if (!first) throw Error('Missing fixture module');
+  first.topics = ['warm-up'];
+  roadmap.framework.learner_profile.weak_topics = ['warm-up'];
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(7);
+    if (path === '/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/student/first-conversation')
+      return route.fulfill({
+        json: {
+          available: true,
+          step: 'completed',
+          offer_pending: false,
+          answers: { goal: 'work' },
+          version: 5,
+          assessment_enabled: true,
+          assessment_revision: 1,
+          assessment_satisfied: true,
+        },
+      });
+    if (path === '/student/pce/roadmap') return route.fulfill({ json: roadmap });
+    if (path === '/student/catalog') return route.fulfill({ json: makeCatalog() });
+    if (path === '/teachers') return route.fulfill({ json: makeTeachers() });
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto('/student/de-xuat');
+  await expect(page.getByTestId('trial-sticky-open-popup')).toBeEnabled();
+  const guidance = page.getByText(/buổi chính thức đầu tiên/);
+  if (process.env.PLACEMENT_TEST_BUILD === 'true') await expect(guidance).toBeVisible();
+  else await expect(guidance).toHaveCount(0);
+  const link = page.getByRole('link', { name: 'Xem gói & học phí' });
+  await expect(link).toHaveAttribute('href', /khoa-hoc\?goi=/);
+  await link.click();
+  await expect(page).toHaveURL(new RegExp('goi=' + paidCourseId));
+});

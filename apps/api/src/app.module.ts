@@ -82,9 +82,15 @@ import { LearningHistoryService } from './modules/audit/learning-history.service
 import { LearningHistoryRepository } from './modules/audit/infrastructure/learning-history.repository';
 import { AdmissionsController } from './modules/admissions/admissions.controller';
 import { AdmissionsService } from './modules/admissions/admissions.service';
+import { PlacementRatersService } from './modules/first-conversation/placement-raters.service';
+import { PlacementJobsService } from './modules/first-conversation/placement-jobs.service';
+import { PlacementSimulators } from './modules/first-conversation/placement-simulators';
 import { AiPlacementGeneratorService } from './modules/first-conversation/ai-assessment.generator';
 import { FirstConversationController } from './modules/first-conversation/first-conversation.controller';
 import { FirstConversationService } from './modules/first-conversation/first-conversation.service';
+import { PlacementVerificationController } from './modules/first-conversation/placement-verification.controller';
+import { PlacementRecommendationService } from './modules/first-conversation/placement-recommendation.service';
+import { PlacementVerificationService } from './modules/first-conversation/placement-verification.service';
 import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
 import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
 import { BroadcastsController } from './modules/admin/broadcasts.controller';
@@ -130,6 +136,7 @@ export class AppModule {
         AdmissionsController,
         FirstConversationController,
         FirstConversationAssessmentController,
+        PlacementVerificationController,
         DashboardController,
         FinancialAnalyticsController,
         PlatformSettingsController,
@@ -196,8 +203,13 @@ export class AppModule {
         LearningHistoryRepository,
         AdmissionsService,
         AiPlacementGeneratorService,
+        PlacementSimulators,
+        PlacementJobsService,
+        PlacementRatersService,
         FirstConversationService,
         FirstConversationAssessmentService,
+        PlacementRecommendationService,
+        PlacementVerificationService,
         DashboardService,
         FinancialAnalyticsService,
         PlatformSettingsService,

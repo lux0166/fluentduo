@@ -1,3 +1,4 @@
+import { PlacementVerificationPanel } from '../placement-verification-panel';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { IconCheck, IconExternalLink, IconPlus, IconRefresh, IconX } from '@tabler/icons-react';
@@ -19,6 +20,7 @@ import {
   isPdfAssetMime,
   isStudentVisiblePackage,
   loadLessonPcePackages,
+  placementUiEnabled,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
   normalizeStudentProvenanceBadge,
@@ -736,11 +738,42 @@ export function LessonPcePanelContent({
 }
 
 export function LessonPcePanel({
+  verificationOpen,
+  verificationEnrollment,
+  ...props
+}: Parameters<typeof LessonMaterials>[0] & {
+  verificationOpen?: boolean;
+  verificationEnrollment?: string;
+}) {
+  return (
+    <>
+      {placementUiEnabled && (props.role === 'student' || props.canManage) && (
+        <PlacementVerificationPanel
+          key={props.role + ':' + props.lessonId}
+          role={props.role}
+          {...(verificationEnrollment ? { enrollment: verificationEnrollment } : {})}
+          verificationOpen={verificationOpen === true}
+          lessonId={props.lessonId}
+        />
+      )}
+      <LessonMaterials
+        {...props}
+        verificationEnrollment={verificationEnrollment}
+        verificationOpen={verificationOpen}
+      />
+    </>
+  );
+}
+function LessonMaterials({
+  verificationEnrollment,
+  verificationOpen,
   lessonId,
   role,
   canManage = false,
   onChanged,
 }: {
+  verificationEnrollment?: string | undefined;
+  verificationOpen?: boolean | undefined;
   lessonId: string;
   role: 'teacher' | 'student';
   canManage?: boolean | undefined;
@@ -852,20 +885,33 @@ export function LessonPcePanel({
   }
 
   return (
-    <LessonPcePanelContent
-      data={data}
-      role={role}
-      canManage={canManage}
-      busyKey={busyKey}
-      policyBusy={policyBusy}
-      notice={notice}
-      error={error}
-      conflict={conflict}
-      onReload={reload}
-      onGenerateStage3={() => void handleGenerate('stage3')}
-      onGenerateStage4={() => void handleGenerate('stage4')}
-      onReviewPackage={(pkg, action) => void handleReview(pkg, action)}
-      onToggleAutoRelease={(nextValue) => void handleToggleAutoRelease(nextValue)}
-    />
+    <>
+      {!placementUiEnabled &&
+        data.placement_enabled === true &&
+        (role === 'student' || canManage) && (
+          <PlacementVerificationPanel
+            key={role + ':' + lessonId}
+            role={role}
+            enrollment={verificationEnrollment ?? data.enrollment_id}
+            verificationOpen={verificationOpen === true}
+            lessonId={lessonId}
+          />
+        )}
+      <LessonPcePanelContent
+        data={data}
+        role={role}
+        canManage={canManage}
+        busyKey={busyKey}
+        policyBusy={policyBusy}
+        notice={notice}
+        error={error}
+        conflict={conflict}
+        onReload={reload}
+        onGenerateStage3={() => void handleGenerate('stage3')}
+        onGenerateStage4={() => void handleGenerate('stage4')}
+        onReviewPackage={(pkg, action) => void handleReview(pkg, action)}
+        onToggleAutoRelease={(nextValue) => void handleToggleAutoRelease(nextValue)}
+      />
+    </>
   );
 }

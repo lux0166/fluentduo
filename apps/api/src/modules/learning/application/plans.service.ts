@@ -1,3 +1,4 @@
+import { PlacementRecommendationService } from '../../first-conversation/placement-recommendation.service';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { Actor } from '../../../shared/authorization/actor';
 import { Database } from '../../../shared/database/database';
@@ -42,6 +43,9 @@ export class PlansService {
     @Optional()
     @Inject(KanbanService)
     private readonly kanban?: KanbanService,
+    @Optional()
+    @Inject(PlacementRecommendationService)
+    private readonly placement?: PlacementRecommendationService,
   ) {}
   private async activeScale(sql: SqlClient, enrollmentId: string): Promise<TargetScoreScale> {
     const version =
@@ -95,6 +99,7 @@ export class PlansService {
         input.goal,
       );
       await this.repo.replaceItems(tx, id, input.items);
+      await this.placement?.stampPlan(tx, enrollment.student_id, enrollmentId, id);
       await appendAudit(tx, actor, 'learning_plan.created', 'learning_plan', id, {
         version: 1,
         revision: (current?.revision ?? 0) + 1,
@@ -114,6 +119,7 @@ export class PlansService {
       if (current.status !== 'draft') throw new AppError(409, 'IMMUTABLE_PUBLISHED');
       await this.repo.replaceItems(tx, id, input.items);
       await this.repo.edit(tx, id, actor.id, input.goal);
+      await this.placement?.stampPlan(tx, enrollment.student_id, prior.enrollment_id, id);
       await appendAudit(tx, actor, 'learning_plan.updated', 'learning_plan', id, {
         previous_version: current.version,
         version: current.version + 1,
@@ -160,6 +166,7 @@ export class PlansService {
           current.goal,
         );
         await this.repo.replaceItems(tx, draftId, adapted.items);
+        await this.placement?.stampPlan(tx, enrollment.student_id, current.enrollment_id, draftId);
         await this.repo.recordAdaptation(tx, {
           planId: draftId,
           sourcePlanId: id,
@@ -200,6 +207,13 @@ export class PlansService {
         const current = required(await this.repo.find(tx, id, true));
         checkVersion(current.version, input.version);
         if (current.status !== 'draft') throw new AppError(409, 'INVALID_STATE');
+        await this.placement?.authorizePublication(
+          tx,
+          enrollment.student_id,
+          current.enrollment_id,
+          'learning_plans',
+          id,
+        );
         const [published] = await this.repo.list(tx, current.enrollment_id, 'published', false, 1);
         if (published && published.revision > current.revision)
           throw new AppError(409, 'VERSION_CONFLICT');
@@ -278,6 +292,7 @@ export class PlansService {
       const revision = (current?.revision ?? 0) + 1;
       const planId = await this.repo.create(tx, enrollmentId, actor.id, revision, draft.goal);
       await this.repo.replaceItems(tx, planId, draft.items);
+      await this.placement?.stampPlan(tx, enrollment.student_id, enrollmentId, planId);
       await appendAudit(tx, actor, 'learning_plan.starter_draft_created', 'learning_plan', planId, {
         assessment_id: baseline.id,
         revision,

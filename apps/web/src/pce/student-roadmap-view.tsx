@@ -25,6 +25,7 @@ import {
   CEFR_TARGET_SCORE,
   compactChipLabel,
   extractFrameworkProfile,
+  placementRoadmapStep,
   extractFrameworkRoadmap,
   extractLessonPlan,
   extractOutlineGapScore,
@@ -197,6 +198,15 @@ export function StudentRoadmapContent({
 
   const profile = extractFrameworkProfile(framework);
   const plan = extractFrameworkRoadmap(framework);
+  const step = placementRoadmapStep(roadmap);
+  const placementNote = step && (
+    <p className="m-0 text-sm leading-relaxed text-muted-foreground">
+      <strong className="text-foreground">
+        {step.provisional ? 'Lộ trình dự kiến.' : 'Trọng tâm đã duyệt.'}
+      </strong>{' '}
+      {step.reason}
+    </p>
+  );
   const statusBadge = studentFrameworkStatusLabel(
     framework.status,
     Boolean(framework.enrollment_id),
@@ -267,7 +277,7 @@ export function StudentRoadmapContent({
       <div className="flex flex-col gap-2.5" data-testid="pce-ai-evaluation-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-foreground">{AI_TUTOR_LABEL}</span>
-          {isFallback && onRefreshRoadmap && (
+          {!step && isFallback && onRefreshRoadmap && (
             <Button
               type="button"
               variant="outline"
@@ -402,6 +412,7 @@ export function StudentRoadmapContent({
                       </span>
                     ) : null}
                   </div>
+                  {placementNote}
                   {showEvaluationCard && renderEditorialAiEvaluation()}
                 </div>
 
@@ -437,6 +448,7 @@ export function StudentRoadmapContent({
         aria-label="Hồ sơ năng lực và lộ trình dự kiến"
       >
         <div className="pce-assessment-sheet">
+          {placementNote}
           <div className="pce-sheet-head">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="pce-sheet-title">Hồ sơ năng lực</h2>
@@ -459,7 +471,7 @@ export function StudentRoadmapContent({
             hideFootnote
           />
 
-          {(hasEstimatedSkills || hasLevelSpread) && (
+          {!step && (hasEstimatedSkills || hasLevelSpread) && (
             <div className="pce-diagnostic-notes">
               {hasEstimatedSkills && (
                 <p className="pce-note-item">
@@ -702,6 +714,7 @@ export function StudentRoadmapContent({
           </span>
         </div>
 
+        {placementNote}
         {proposalSummary && (
           <div className="pce-ai-brief" data-testid="pce-ai-summary">
             <AiTypewriterText
@@ -740,7 +753,7 @@ export function StudentRoadmapContent({
           hideFootnote
         />
 
-        {(hasEstimatedSkills || hasLevelSpread) && (
+        {!step && (hasEstimatedSkills || hasLevelSpread) && (
           <div className="pce-diagnostic-notes">
             {hasEstimatedSkills && (
               <p className="pce-note-item">
