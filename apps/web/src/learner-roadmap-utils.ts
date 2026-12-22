@@ -29,6 +29,22 @@ function indexStageItems(progress?: StageReport): ReadonlyMap<string, StageItem>
   return map;
 }
 
+export function milestoneProgressPercent(
+  state: MilestoneVisualState,
+  qualifying: number | undefined,
+  minimum: number | undefined,
+  score: number | null,
+  target: number | null,
+): number | null {
+  if (state === 'completed') return 100;
+  const ratio = (value: number, total: number) =>
+    Math.max(0, Math.min(100, Math.round((value / total) * 100)));
+  if (minimum !== undefined && minimum > 0) {
+    return qualifying === undefined ? null : ratio(qualifying, minimum);
+  }
+  return score !== null && target !== null && target > 0 ? ratio(score, target) : null;
+}
+
 export function resolveMilestoneState(stage?: StageItem): MilestoneVisualState {
   if (stage?.status === 'completed') return 'completed';
   if (stage?.overdue) return 'overdue';

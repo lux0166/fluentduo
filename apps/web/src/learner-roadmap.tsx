@@ -32,6 +32,7 @@ import {
   findSpotlightItemId,
   formatRelativeTargetDate,
   formatVersionOptionLabel,
+  milestoneProgressPercent,
   resolveMilestoneState,
   skillScoreMap,
   type MilestoneFilter,
@@ -1069,21 +1070,13 @@ export function LearnerRoadmap({
                     : null;
                 const isSpotlight = spotlightId === item.id;
                 const isSelected = selectedNodeId === item.id;
-                const barPct =
-                  visualState === 'completed'
-                    ? 100
-                    : requirement && requirement.min_evidence_count > 0
-                      ? Math.min(
-                          100,
-                          Math.round((qualifyingCount / requirement.min_evidence_count) * 100),
-                        )
-                      : currentSkillScore !== null &&
-                          item.target_score !== null &&
-                          item.target_score > 0
-                        ? Math.min(100, Math.round((currentSkillScore / item.target_score) * 100))
-                        : visualState === 'in_progress'
-                          ? 45
-                          : 8;
+                const barPct = milestoneProgressPercent(
+                  visualState,
+                  state?.qualifying_evidence_count ?? undefined,
+                  requirement?.min_evidence_count,
+                  currentSkillScore,
+                  item.target_score,
+                );
 
                 const isActiveSpotlight = isSpotlight && state?.status !== 'completed';
 
@@ -1164,24 +1157,28 @@ export function LearnerRoadmap({
                             {formatScoreWithUnit(item.target_score, activeRubric)}
                           </span>
                         )}
-                        <span className="text-muted-foreground">
-                          {requirement
-                            ? `${qualifyingCount}/${requirement.min_evidence_count} bằng chứng`
-                            : `${barPct}%`}
-                        </span>
+                        {barPct !== null && (
+                          <span className="text-muted-foreground">
+                            {requirement
+                              ? `${qualifyingCount}/${requirement.min_evidence_count} bằng chứng`
+                              : `${barPct}%`}
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    <div className="learner-bar-track" aria-hidden="true">
-                      <div
-                        className={
-                          visualState === 'overdue'
-                            ? 'learner-bar-fill-amber'
-                            : 'learner-bar-fill-teal'
-                        }
-                        style={{ width: `${barPct}%` }}
-                      />
-                    </div>
+                    {barPct !== null && (
+                      <div className="learner-bar-track" aria-hidden="true">
+                        <div
+                          className={
+                            visualState === 'overdue'
+                              ? 'learner-bar-fill-amber'
+                              : 'learner-bar-fill-teal'
+                          }
+                          style={{ width: `${barPct}%` }}
+                        />
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
                       {item.target_score !== null && (
