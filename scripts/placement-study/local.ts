@@ -43,18 +43,23 @@ type Active = {
   started: number;
   seconds: number;
   listener: boolean;
+  handoff: boolean;
 };
 type State = {
   version: string;
+  mode: 'participants' | 'rehearsal';
   slots: Slot[];
   rows: RecordRow[];
   active: Active | null;
   withdrawals: number;
 };
+const mode = rehearsal ? 'rehearsal' : 'participants';
 const state: State = existsSync(file)
   ? JSON.parse(readFileSync(file, 'utf8'))
-  : { version, slots: allocate(), rows: [], active: null, withdrawals: 0 };
-if (state.version !== version) throw Error('Use the matching study protocol');
+  : { version, mode, slots: allocate(), rows: [], active: null, withdrawals: 0 };
+if (!state.mode && rehearsal) state.mode = 'rehearsal';
+if (state.version !== version || state.mode !== mode)
+  throw Error('Use the matching study protocol');
 let token = randomUUID();
 function persist() {
   writeFileSync(file + '.tmp', JSON.stringify(state), { mode: 0o600 });
@@ -90,6 +95,13 @@ function page() {
   }
   const i = active.marks.length;
   const stop = form('', 'stop', 'Dừng và xóa lượt này');
+  if (active.handoff) {
+    return (
+      '<h1>Chuyển máy cho người học</h1><p>Đã ghi nhận câu trả lời. Người nghe hãy trả máy và quay đi. Chỉ người học bấm nút bên dưới.</p>' +
+      form('', 'resume', 'Tôi đã nhận lại máy') +
+      stop
+    );
+  }
   if (i === 4 && !active.seconds) {
     const rec = catalog.find((x) => x.task_id === active.target);
     if (!rec) throw Error('Missing lesson');
@@ -164,10 +176,15 @@ async function advance(data: URLSearchParams) {
       started: 0,
       seconds: 0,
       listener: false,
+      handoff: false,
     };
   } else if (step === 'stop') {
     state.active = null;
     state.withdrawals++;
+  } else if (a.handoff) {
+    if (step !== 'resume') throw Error('Return device');
+    a.handoff = false;
+    if (a.marks.length === 4) a.started = Date.now();
   } else if (a.marks.length === 4 && !a.seconds) {
     if (step !== 'practice') throw Error('Practice');
     const seconds = Math.floor((Date.now() - a.started) / 1000);
@@ -191,8 +208,9 @@ async function advance(data: URLSearchParams) {
       const marks = [...a.marks, mark(a.slot, i, answers)];
       if (marks.length === 4) {
         a.target = await chooseTask(marks);
-        a.started = Date.now();
+        // Practice time starts after the learner has the device back.
       }
+      a.handoff = task.spoken && marks.length < 8;
       a.marks = marks;
       a.listener = false;
       if (marks.length === 8) {

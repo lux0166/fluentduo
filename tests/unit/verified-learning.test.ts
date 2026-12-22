@@ -1,3 +1,5 @@
+import { analyseStudy } from '../../scripts/placement-study/analysis';
+import { version } from '../../scripts/placement-study/protocol';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -101,4 +103,42 @@ test('production and disabled pilots cannot even claim a writing comparison', as
       env as AppConfig['env'],
     );
   }
+});
+
+test('study analysis computes paired gains, checks the assigned arm, and never pools rehearsal with participants', () => {
+  const slots = allocate();
+  // Deterministic in-memory arithmetic fixture. No interaction with collected data.
+  const rows = slots.slice(0, 6).map((slot, i) => ({
+    code: i.toString().padStart(8, '0'),
+    slot,
+    seconds: 480,
+    target: 'read-changes',
+    lesson: slot.arm === 'personal' ? 'read-changes' : 'standard',
+    marks: Array.from({ length: 8 }, (_, j) => ({
+      correct: [true, j >= 4 && (slot.arm === 'personal' || j === 4), true, false],
+    })),
+  }));
+  const input = { version, mode: 'participants', slots, rows, withdrawals: 0 };
+  const actual = analyseStudy(input, 'participants');
+  assert.equal(actual.summary.differenceInMeanChangeOf16, 3);
+  assert.equal(actual.summary.differenceInTasksMetOf4, 3);
+  assert.equal(actual.summary.readingDifferenceOf8, 1);
+  assert.equal(actual.summary.speakingDifferenceOf8, 2);
+  assert.equal(actual.summary.personal.n, 3);
+  assert.equal(actual.summary.standard.n, 3);
+  assert.equal(
+    analyseStudy({ ...input, rows: rows.slice(0, 5) }, 'participants').summary
+      .differenceInMeanChangeOf16,
+    null,
+  );
+  const mock = { ...input, mode: 'rehearsal' };
+  assert.equal(analyseStudy(mock, 'rehearsal').summary.differenceInMeanChangeOf16, null);
+  assert.throws(() => analyseStudy(mock, 'participants'));
+  assert.throws(() => analyseStudy({ ...input, slots: slots.slice(1) }, 'participants'));
+  assert.throws(() =>
+    analyseStudy({ ...input, rows: rows.map((x) => ({ ...x, seconds: 479 })) }, 'participants'),
+  );
+  assert.throws(() =>
+    analyseStudy({ ...input, rows: rows.map((x) => ({ ...x, code: '00000001' })) }, 'participants'),
+  );
 });
