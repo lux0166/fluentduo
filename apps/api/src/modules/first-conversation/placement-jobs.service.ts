@@ -1,3 +1,4 @@
+import { PceAsyncTriggerService } from '../pce/application/pce-async-trigger.service';
 import { compareNext } from './writing-comparison';
 import {
   Inject,
@@ -106,6 +107,9 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     @Inject(PCE_STAGE1_TRIGGER) private readonly planner: Stage1FrameworkTrigger,
     @Inject(PlacementRatersService) private readonly raters: PlacementRatersService,
     @Optional() @Inject(PlacementQaRelay) private readonly relay?: PlacementQaRelay,
+    @Optional()
+    @Inject(PceAsyncTriggerService)
+    private readonly curriculum?: PceAsyncTriggerService,
   ) {}
 
   private enabled() {
@@ -196,6 +200,14 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
       ]);
       if (!processed.some(Boolean)) break;
     }
+    const env = this.config.env;
+    if (
+      this.enabled() &&
+      env.PLACEMENT_EVIDENCE_ENABLED &&
+      env.PLACEMENT_PILOT_ENABLED &&
+      env.PLACEMENT_STUDENT_IDS.length
+    )
+      await this.curriculum?.refreshVerifiedEnrollment(env.PLACEMENT_STUDENT_IDS);
     if (this.enabled()) await compareNext(this.db, this.config.env);
   }
 

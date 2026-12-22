@@ -1,3 +1,4 @@
+import { PceAsyncTriggerService } from '../../apps/api/src/modules/pce/application/pce-async-trigger.service';
 import { placementClass } from '../helpers/placement-class';
 import { PceApprovalService } from '../../apps/api/src/modules/pce/application/pce-approval.service';
 import { randomUUID } from 'node:crypto';
@@ -481,4 +482,45 @@ test('perfect online submission cannot bypass either challenge and conflicting t
   const module = await f.draft();
   const plan = objectBody((await f.moduleRow(module.module_id)).plan_json);
   assert.ok((plan.core_tasks as string[]).includes(String(rec.material)));
+});
+
+test('a confirmed pilot enrollment refreshes only the initial, unpublished module once', async () => {
+  const f = await setup();
+  await ctx.fixtures.query(
+    `INSERT INTO enrollment_requests(id,student_id,course_id,mentor_id,status,enrollment_id,reviewed_by,approved_at,request_kind)
+ SELECT $1,student_id,course_id,mentor_id,'approved',id,student_id,now(),'trial' FROM enrollments WHERE id=$2`,
+    [randomUUID(), f.enrollment],
+  );
+  const worker = ctx.app.get(PlacementJobsService);
+  const pce = ctx.app.get(PceAsyncTriggerService);
+  const initial = await pce.triggerStage2Module1(f.enrollment, f.student.id);
+  await pce.drain();
+  const mid = String(
+    (
+      await ctx.db.query('SELECT result_module_id FROM pce_generation_jobs WHERE id=$1', [
+        initial.job_id,
+      ])
+    ).rows[0]?.result_module_id,
+  );
+  const version = Number((await f.moduleRow(mid)).version);
+  await f.observe('reading', true);
+  await f.observe('speaking', false);
+  await f.observe('speaking', false, true);
+  await f.confirm();
+  const prior = ctx.config.env.PLACEMENT_WORKER_ENABLED;
+  ctx.config.env.PLACEMENT_WORKER_ENABLED = true;
+  try {
+    await worker.drain();
+    await pce.drain();
+    assert.equal(Number((await f.moduleRow(mid)).version), version + 1);
+    await worker.drain();
+    await pce.drain();
+    assert.equal(Number((await f.moduleRow(mid)).version), version + 1);
+    await f.approve(mid);
+    await worker.drain();
+    await pce.drain();
+    assert.equal((await f.moduleRow(mid)).status, 'approved');
+  } finally {
+    ctx.config.env.PLACEMENT_WORKER_ENABLED = prior;
+  }
 });

@@ -473,6 +473,7 @@ export class CurriculumPlannerService
     enrollmentId: string,
     studentId: string,
     options: {
+      expected?: { decision: string; draft: string | null };
       teacherGuidance?: string | null | undefined;
       moduleId?: string | null | undefined;
       moduleIndex?: number | null | undefined;
@@ -544,6 +545,11 @@ export class CurriculumPlannerService
           targetModuleIndex,
         )
       : null;
+    if (
+      options.expected &&
+      (placement?.decisionId !== options.expected.decision || original !== options.expected.draft)
+    )
+      throw new AppError(409, 'VERSION_CONFLICT');
     if (placement && options.moduleId && !original?.startsWith(options.moduleId + ':'))
       throw new AppError(409, 'VERSION_CONFLICT');
     const profile = analyzeLearnerGaps(bundle.evidenceInput, rec);

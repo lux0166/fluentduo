@@ -9,6 +9,7 @@ import {
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  writing,
   prepare,
   review,
   models,
@@ -74,6 +75,11 @@ test('both raters get identical isolated inputs, never identity, prior scores or
       assert.ok(!text.includes('report'));
       return { model, parsedContent: reading };
     }
+    if (prompt.schemaName === 'placement_sources_v1')
+      return {
+        model,
+        parsedContent: { task1: { task_achievement: 0 }, task2: { task_achievement: 0 } },
+      };
     prompts.push(text);
     assert.ok(!text.includes('correct'));
     return { model, parsedContent: result(model === models[0] ? 80 : 70) };
@@ -255,4 +261,43 @@ test('a slow writing response does not block the second reading request, at most
   assert.equal(r.complete, true);
   assert.equal(peak, 2);
   assert.ok(startedBeforeCompletion);
+});
+
+test('recover only ungrounded criteria with the same rater, without changing scores or inventing evidence', async () => {
+  const sentence =
+    'Send a signed copy by Friday. Otherwise we may miss the flight. Please check the proposed deadline. The revised contract is ready. Our team will wait until tomorrow. Thank you for sending the purchase order to the main office in time for our monthly review with the finance department. If you need any further information please contact our office before the end of the week.';
+  const clean = prepare({ ...raw, drafts: { task1: sentence, task2: sentence } }, allowed);
+  const ambiguous = { task1: result(70).task1, task2: result(80).task2 };
+  ambiguous.task1.coherence.source = 3;
+  for (const mode of ['success', 'reuse', 'wrong-model', 'offline', 'zero', 'bad-id']) {
+    let calls = 0;
+    const scored = await writing(clean, models[1], async (model, p) => {
+      calls++;
+      if (calls === 1) return { model, parsedContent: ambiguous };
+      assert.equal(model, models[1]);
+      assert.equal(p.schemaName, 'placement_sources_v1');
+      assert.doesNotMatch(p.user, /score|task2|example.invalid/);
+      if (mode === 'offline') throw Error('timeout');
+      return {
+        model: mode === 'wrong-model' ? models[0] : model,
+        parsedContent: {
+          task1: {
+            coherence: mode === 'reuse' ? 1 : mode === 'zero' ? 0 : mode === 'bad-id' ? 99 : 2,
+            lexical_resource: 3,
+          },
+        },
+      };
+    });
+    assert.equal(calls, 2);
+    assert.deepEqual(
+      scored.tasks[0]?.points.map((x) => x.source),
+      [
+        1,
+        mode === 'success' ? 2 : null,
+        mode === 'reuse' || mode === 'zero' || mode === 'success' ? 3 : null,
+        4,
+      ],
+    );
+    assert.equal(scored.score, 76);
+  }
 });
