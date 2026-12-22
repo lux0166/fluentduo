@@ -14,6 +14,20 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
   const report = data.comparison;
   if (!report) return null;
   const [a, b] = report.models;
+  const flagged =
+    report.rubric === 'office-dual-v2-primary'
+      ? (a?.writing?.tasks ?? []).flatMap((task, i) => {
+          const other = b?.writing?.tasks.find((t) => t.id === task.id);
+          return task.points.flatMap((p) => {
+            const counterpart = other?.points.find((point) => point.criterion === p.criterion);
+            if (!counterpart) return [];
+            const delta = Math.abs(p.score - counterpart.score);
+            return delta >= 10
+              ? ['Bài ' + (i + 1) + ' · ' + criteria[p.criterion] + ' chênh ' + delta + ' điểm.']
+              : [];
+          });
+        })
+      : [];
   return (
     <section
       className="flex min-w-0 flex-col gap-2 border-t border-border pt-4"
@@ -27,14 +41,19 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
             <strong>{writing ? writing.score + '/100' : 'Chưa có điểm'}</strong>
           </div>
         ))}
-        {report.gap !== null && <span>Chênh {report.gap} điểm</span>}
+        {report.gap !== null && <span>Tổng điểm chênh {report.gap} điểm</span>}
       </div>
       <p className="m-0 text-sm text-muted-foreground">
         {report.gap === null ? 'Chưa đủ hai kết quả. ' : ''}
         {report.missingSources
           ? 'Thiếu dẫn chứng cho ' + report.missingSources + ' lượt chấm. '
           : ''}
-        Điểm tham khảo. Quyết định của bạn không đổi điểm bài đã nộp.
+        {report.rubric === 'office-dual-v2-primary'
+          ? 'Nemotron chấm bài. Qwen chấm độc lập để giáo viên đối chiếu.'
+          : 'Điểm tham khảo. Quyết định của bạn không đổi điểm bài đã nộp.'}
+        {flagged.length > 0 && (
+          <span className="mt-1 block font-medium text-foreground">{flagged.join(' ')}</span>
+        )}
       </p>
       {([0, 1] as const).map((i) => {
         const left = a?.writing?.tasks[i],

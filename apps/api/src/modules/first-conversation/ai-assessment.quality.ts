@@ -685,6 +685,12 @@ export function localizeWritingTask(item: AiWritingTaskItem): AiWritingTaskItem 
   const first = task.id === 'task1';
   return {
     ...task,
+    prompt_en: first
+      ? task.prompt_en
+      : task.prompt_en.replace(
+          /\b((?:give|provide|include|state|offer|present)\s+(?:(?:at least|just)\s+)?(?:a|one|two|three|[123])\s+(?:(?:clear|specific|brief|strong)\s+)?(?:reasons?|examples?))\s+support\s+(?=(?:your|this|the)\s+(?:views?|position|argument|opinion|answer|choice|claim|point|stance|decision)\b)/giu,
+          '$1 to support ',
+        ),
     title_vi: first ? 'Phản hồi tình huống' : 'Trình bày quan điểm',
     scenario_context_vi: first
       ? 'Đọc yêu cầu tiếng Anh và xác định người nhận trước khi viết.'

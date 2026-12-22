@@ -1642,6 +1642,7 @@ export class AiPlacementGeneratorService {
         ? []
         : [
             shortSkillInstruction,
+            'Proofread both prompts for agreement and missing words. When asking for supporting reasons in Task 2, use a complete instruction such as "Explain your position and give one reason to support it."',
             'Use English only in prompt_en, dialogue, speaking_prompt and choices. The wrong choices must be plausible professional replies, no insults or obviously rude distractors. Keep the role of sender and recipient consistent. Write title_vi, scenario_context_vi, instruction_vi, rubric_focus and explanation_vi in natural Vietnamese with accents. Translate common nouns. Never repeat words or mix in English. Never mix scripts. Do not mention word limits in free text. The interface provides the limits. Do not ask for attachments, uploads, or references to other documents. Do not mention option letters.',
           ]),
 

@@ -1,3 +1,5 @@
+import { gradePlacementWriting } from '../../apps/api/src/modules/first-conversation/placement-writing';
+import { models } from '../../apps/api/src/modules/first-conversation/dual-writing.policy';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -258,4 +260,65 @@ test('NIM writing uses one scenario and removes contradictory generated translat
   assert.match(task.prompt_en, /mangoes/);
   assert.doesNotMatch(JSON.stringify(task), /chuối|stratégie/);
   assert.match(task.instruction_vi, /50 đến 120/);
+});
+
+test('Task 2 repairs a missing purpose infinitive without rewriting claims or Task 1', () => {
+  const original = fixture.writing_tasks[1];
+  assert.ok(original);
+  const edit = (prompt_en: string, id: 'task1' | 'task2' = 'task2') =>
+    localizeWritingTask({ ...original, id, prompt_en }).prompt_en;
+  const text = 'State your position and give one reason support your view.';
+  assert.equal(edit(text), 'State your position and give one reason to support your view.');
+  assert.equal(edit(edit(text)), edit(text));
+  assert.equal(
+    edit('Give two reasons support your answer.'),
+    'Give two reasons to support your answer.',
+  );
+  for (const ok of [
+    'Which reasons support your view?',
+    'Give one reason that supports your position.',
+    'Give one reason to support your view.',
+    'Explain why these examples support your opinion.',
+  ])
+    assert.equal(edit(ok), ok);
+  assert.equal(edit(text, 'task1'), text);
+});
+
+test('use one verified primary score per criterion and keep feedback independent of the second rater', async () => {
+  const draft =
+    'We can hold the meeting next Thursday morning. Please confirm the change so that the full team can attend in person. We can send the new schedule today. If the proposed time is inconvenient, let me know before Friday afternoon so we can look for an alternative time and inform the rest of our suppliers before they finalize their travel plans for the upcoming quarter.';
+  const input = { form_snapshot: fixture, writing_drafts: { task1: draft, task2: draft } };
+  const tasks = (['task1', 'task2'] as const).map((id, i) => ({
+    id,
+    score: 75 + i * 5,
+    points: (
+      ['task_achievement', 'coherence', 'lexical_resource', 'grammar_accuracy'] as const
+    ).map((criterion, j) => ({ criterion, score: 75 + i * 5, source: j + 1, quote: null })),
+  }));
+  const primary = { model: models[0], writing: { score: 78, tasks } };
+  const sent: { schemaName: string; user: string }[] = [];
+  const channel = {
+    model: models[0],
+    adapter: {
+      async generateStructuredJson(p: { schemaName: string; user: string }) {
+        sent.push(p);
+        return { model: models[0], parsedContent: { score: 99 } };
+      },
+    },
+  };
+  const result = await gradePlacementWriting(input, channel, primary);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.schemaName, 'placement_feedback_v1');
+  assert.doesNotMatch(sent[0]?.user ?? '', /qwen|student_id/i);
+  assert.ok(tasks[0]);
+  assert.equal(result?.writing.score, 78);
+  assert.equal(result?.writing.tasks?.[1]?.criteria?.coherence.score, 80);
+  assert.equal(result?.writing.tasks?.[0]?.score, 75);
+  for (const invalid of [
+    { ...primary, model: models[1] },
+    { ...primary, writing: { score: 99, tasks } },
+    { ...primary, writing: { score: 78, tasks: [tasks[0], tasks[0]] } },
+  ]) {
+    assert.equal(await gradePlacementWriting(input, channel, invalid), null);
+  }
 });

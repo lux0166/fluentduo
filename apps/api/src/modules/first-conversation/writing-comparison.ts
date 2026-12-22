@@ -6,6 +6,7 @@ import type { SqlClient } from '../../shared/database/database';
 import { LiveOpenAiCompatibleAdapter } from '../ai/infrastructure/ai-provider';
 import { models, prepareSubmitted, rubric, writing, type Send } from './dual-writing.policy';
 
+export const primaryRubric = 'office-dual-v2-primary';
 const score = z.int().min(0).max(100);
 export const comparisonSchema = z.strictObject({
   key: z.string().regex(/^[a-f0-9]{64}$/),
@@ -159,11 +160,12 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
     );
     return adapter.generateStructuredJson(prompt);
   };
+  const version = livePlacementCanary(env) ? primaryRubric : rubric;
   const prior = comparisonSchema.safeParse(job.previous).data;
   const pair = await Promise.all(
     models.map(async (model, i) => {
       const previous = prior?.models[i];
-      if (previous?.model === model && previous.writing && prior?.rubric === rubric)
+      if (previous?.model === model && previous.writing && prior?.rubric === version)
         return previous;
       if (data.tasks.some((t) => t.words < 15)) return { model, writing: null };
       try {
@@ -197,7 +199,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
     .digest('hex');
   const payload = comparisonSchema.parse({
     key,
-    rubric,
+    rubric: version,
     models: pair,
     gap: left && right ? Math.abs(left.score - right.score) : null,
     maxCriterionGap:
