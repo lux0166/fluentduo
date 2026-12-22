@@ -250,6 +250,8 @@ const server = createServer(async (req, res) => {
       css +
       '</style><header><strong>FluentDuo</strong><span>' +
       (rehearsal ? 'Diễn tập' : 'Thực nghiệm') +
+      ' · ' +
+      version.split('-').at(-1) +
       '</span></header><main>' +
       page() +
       '</main></html>';

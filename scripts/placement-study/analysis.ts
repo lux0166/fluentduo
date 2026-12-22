@@ -1,27 +1,25 @@
 import { z } from 'zod';
 import { version, summarize } from './protocol';
 export function analyseStudy(raw: unknown, mode: 'participants' | 'rehearsal') {
+  const allocation = z.object({
+    arm: z.enum(['personal', 'standard']),
+    form: z.union([z.literal(0), z.literal(1)]),
+    variant: z.int().min(0).max(9),
+  });
   const source = z
     .object({
       version: z.literal(version),
       mode: z.literal(mode),
       slots: z
-        .array(
-          z.object({
-            arm: z.enum(['personal', 'standard']),
-            form: z.union([z.literal(0), z.literal(1)]),
-          }),
-        )
-        .length(10),
+        .array(allocation)
+        .length(10)
+        .refine((slots) => new Set(slots.map((x) => x.variant)).size === 10),
       withdrawals: z.int().nonnegative(),
       rows: z
         .array(
           z.object({
             code: z.string().regex(/^[a-f0-9]{8}$/),
-            slot: z.object({
-              arm: z.enum(['personal', 'standard']),
-              form: z.union([z.literal(0), z.literal(1)]),
-            }),
+            slot: allocation,
             seconds: z.int().min(mode === 'participants' ? 480 : 1),
             target: z.string().regex(/^[a-z-]+$/),
             lesson: z.string().regex(/^[a-z-]+$/),
@@ -34,7 +32,12 @@ export function analyseStudy(raw: unknown, mode: 'participants' | 'rehearsal') {
   const ids = new Set<string>();
   const rows = source.rows.map((row, index) => {
     const assigned = source.slots[index];
-    if (!assigned || assigned.arm !== row.slot.arm || assigned.form !== row.slot.form)
+    if (
+      !assigned ||
+      assigned.arm !== row.slot.arm ||
+      assigned.form !== row.slot.form ||
+      assigned.variant !== row.slot.variant
+    )
       throw Error('Unexpected allocation');
     if (ids.has(row.code) || row.lesson !== (row.slot.arm === 'personal' ? row.target : 'standard'))
       throw Error('Duplicate ID or inconsistent lesson');

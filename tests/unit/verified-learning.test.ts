@@ -4,6 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allocate,
+  days,
+  times,
+  rooms,
+  objects,
   question,
   mark,
   chooseTask,
@@ -37,6 +41,32 @@ test('blocked allocation stays balanced and parallel forms change all answers', 
     }
   }
 });
+test('room no longer determines the document and all 40 speaking prompts differ', () => {
+  const prompts = new Set<string>();
+  const slots = allocate();
+  for (const slot of slots) {
+    const roomDocuments = new Map<number, Set<number>>();
+    for (let i = 0; i < 8; i++) {
+      const item = question(slot, i);
+      const [day, time, room, document] = item.key;
+      assert.ok(
+        day !== undefined && time !== undefined && room !== undefined && document !== undefined,
+      );
+      assert.ok(item.prompt.includes(days[day] + (i % 4 === 2 ? ', ' : ' at ') + times[time]));
+      assert.ok(item.prompt.toLowerCase().includes('room ' + rooms[room]?.toLowerCase()));
+      assert.ok(item.prompt.includes('the ' + objects[document]));
+      assert.deepEqual(item, question(slot, i));
+      const documents = roomDocuments.get(room) ?? new Set<number>();
+      documents.add(document);
+      roomDocuments.set(room, documents);
+      if (item.spoken) prompts.add(item.prompt);
+    }
+    assert.equal(roomDocuments.size, 4);
+    for (const docs of roomDocuments.values()) assert.equal(docs.size, 2);
+  }
+  assert.equal(prompts.size, 40);
+});
+
 test('study scores blind information transfer separately from detail counts', async () => {
   const [slot] = allocate();
   assert.ok(slot);
@@ -135,6 +165,19 @@ test('study analysis computes paired gains, checks the assigned arm, and never p
   assert.equal(analyseStudy(mock, 'rehearsal').summary.differenceInMeanChangeOf16, null);
   assert.throws(() => analyseStudy(mock, 'participants'));
   assert.throws(() => analyseStudy({ ...input, slots: slots.slice(1) }, 'participants'));
+  assert.throws(() => analyseStudy({ ...input, version: 'workplace-transfer-v1' }, 'participants'));
+  assert.throws(() =>
+    analyseStudy({ ...input, slots: slots.map((s) => ({ ...s, variant: 0 })) }, 'participants'),
+  );
+  assert.throws(() =>
+    analyseStudy(
+      {
+        ...input,
+        rows: rows.map((r) => ({ ...r, slot: { ...r.slot, variant: (r.slot.variant + 1) % 10 } })),
+      },
+      'participants',
+    ),
+  );
   assert.throws(() =>
     analyseStudy({ ...input, rows: rows.map((x) => ({ ...x, seconds: 479 })) }, 'participants'),
   );

@@ -6,73 +6,83 @@ import {
   proposeNextTask,
 } from '../../apps/api/src/modules/pce/domain/placement-evidence.policy';
 
-export const version = 'workplace-transfer-v1';
+export const version = 'workplace-transfer-v2';
 export const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 export const times = ['08:30', '09:00', '10:30', '11:00', '13:30', '14:00', '15:30', '16:00'];
 export const rooms = ['A', 'B', 'C', 'D'];
 export const objects = ['agenda', 'budget', 'invoice', 'report'];
 export const options = [days, times, rooms, objects];
 // Counterbalanced parallel forms. No questions, keys or names in the participant export.
+// Each row contains old day/time followed by new day/time, room and document.
+// Every room is paired with two different documents across the forms.
 const bank = [
   [
-    [
-      'The Monday briefing at 09:00 has moved to Wednesday at 14:00. Meet in room C and bring the budget.',
-      2,
-      5,
-      2,
-      1,
-    ],
-    [
-      'The Friday call at 11:00 is cancelled. Meet on Thursday at 08:30 in room B with the invoice instead.',
-      3,
-      0,
-      1,
-      2,
-    ],
-    ['Old: Tuesday, 10:30. New: Monday, 15:30. Room D. Bring the report.', 0, 6, 3, 3],
-    ['Was Thursday at 13:30. Now Friday at 09:00. Room A. Bring the agenda.', 4, 1, 0, 0],
+    [0, 1, 2, 5, 2, 1],
+    [4, 3, 3, 0, 1, 2],
+    [1, 2, 0, 6, 3, 3],
+    [3, 4, 4, 1, 0, 0],
   ],
   [
-    [
-      'The Tuesday briefing at 08:30 has moved to Friday at 13:30. Meet in room D and bring the report.',
-      4,
-      4,
-      3,
-      3,
-    ],
-    [
-      'The Monday call at 14:00 is cancelled. Meet on Wednesday at 10:30 in room A with the agenda instead.',
-      2,
-      2,
-      0,
-      0,
-    ],
-    ['Old: Friday, 09:00. New: Thursday, 16:00. Room B. Bring the invoice.', 3, 7, 1, 2],
-    ['Was Wednesday at 15:30. Now Tuesday at 11:00. Room C. Bring the budget.', 1, 3, 2, 1],
+    [1, 0, 4, 4, 3, 2],
+    [0, 5, 2, 2, 0, 1],
+    [4, 1, 3, 7, 1, 0],
+    [2, 6, 1, 3, 2, 3],
   ],
 ] as const;
 export type Arm = 'standard' | 'personal';
-export type Slot = { arm: Arm; form: 0 | 1 };
+export type Slot = { arm: Arm; form: 0 | 1; variant: number };
 export function allocate(): Slot[] {
   const slots: Slot[] = [];
+  const variants = Array.from({ length: 10 }, (_, i) => i);
   // Each pair has one learner per condition. After four, both start forms occur in both arms.
   for (let i = 0; i < 3; i++) {
     const first = randomInt(2);
     for (let pair = 0; pair < 2; pair++) {
       const personalFirst = randomInt(2);
       const order: Arm[] = personalFirst ? ['personal', 'standard'] : ['standard', 'personal'];
-      for (const arm of order)
-        slots.push({ arm, form: ((pair + first + (arm === 'personal' ? 1 : 0)) % 2) as 0 | 1 });
+      for (const arm of order) {
+        if (!variants.length) return slots;
+        const [variant] = variants.splice(randomInt(variants.length), 1);
+        if (variant === undefined) throw Error('Missing variant');
+        slots.push({
+          arm,
+          variant,
+          form: ((pair + first + (arm === 'personal' ? 1 : 0)) % 2) as 0 | 1,
+        });
+      }
     }
   }
-  return slots.slice(0, 10);
+  return slots;
 }
 export function question(slot: Slot, index: number) {
   if (!Number.isInteger(index) || index < 0 || index >= 8) throw Error('Invalid trial item');
   const form = index < 4 ? slot.form : slot.form === 0 ? 1 : 0;
   const task = bank[form][index % 4];
   if (!task) throw Error('Unknown question');
-  return { prompt: task[0], key: task.slice(1) as number[], spoken: index % 4 >= 2 };
+  const v = slot.variant;
+  if (!Number.isInteger(v) || v < 0 || v >= 10) throw Error('Invalid variant');
+  // Rotate labels within their own categories. Each time stays on the hour
+  // or half hour. Reopening a card restores exactly the same prompt and key.
+  const shiftDay = (n: number) => (n + v) % days.length;
+  const shiftTime = (n: number) => (n + 2 * (v % 4)) % times.length;
+  const [oldDay, oldTime, day, time, room, document] = task;
+  const r = (room + Math.floor(v / 2)) % rooms.length;
+  const d = (document + v) % objects.length;
+  const old = days[shiftDay(oldDay)];
+  const before = times[shiftTime(oldTime)];
+  const current = days[shiftDay(day)];
+  const after = times[shiftTime(time)];
+  const place = rooms[r];
+  const material = objects[d];
+  const templates = [
+    `The ${old} briefing at ${before} has moved to ${current} at ${after}. Meet in room ${place} and bring the ${material}.`,
+    `The ${old} call at ${before} is cancelled. Meet on ${current} at ${after} in room ${place} with the ${material} instead.`,
+    `Old: ${old}, ${before}. New: ${current}, ${after}. Room ${place}. Bring the ${material}.`,
+    `Was ${old} at ${before}. Now ${current} at ${after}. Room ${place}. Bring the ${material}.`,
+  ];
+  const prompt = templates[index % 4];
+  if (!prompt) throw Error('Unknown template');
+  return { prompt, key: [shiftDay(day), shiftTime(time), r, d], spoken: index % 4 >= 2 };
 }
 export function mark(slot: Slot, index: number, answers: number[]) {
   const { key } = question(slot, index);
