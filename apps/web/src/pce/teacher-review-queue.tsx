@@ -121,7 +121,10 @@ export function TeacherReviewCard({
 
   const [title, setTitle] = useState(stripModulePrefix(mod.title));
   const [objectivesText, setObjectivesText] = useState(mod.learning_objectives.join('\n'));
-  const [topicsText, setTopicsText] = useState(mod.topics.join(', '));
+  const task = mod.module_index === 1 ? placementTopic(mod.topics) : undefined;
+  const [topicsText, setTopicsText] = useState(
+    mod.topics.filter((topic) => !task || !placementTopic([topic])).join(', '),
+  );
   const [reviewNote, setReviewNote] = useState('');
   const [localError, setLocalError] = useState('');
 
@@ -141,6 +144,7 @@ export function TeacherReviewCard({
     const trimmedTitle = title.trim();
     const parsedObjectives = parseObjectivesText(objectivesText);
     const parsedTopics = parseTopicsText(topicsText);
+    if (task) parsedTopics.unshift(task);
     const trimmedNote = reviewNote.trim();
 
     if (action === 'approve') {
@@ -209,11 +213,11 @@ export function TeacherReviewCard({
         </div>
       </div>
 
-      {mod.module_index === 1 && placementTopic(mod.topics) && (
+      {task && (
         <Alert variant="info">
           <AlertDescription>
-            Đối chiếu kết quả Đọc và Nói trong buổi đầu trước khi duyệt. Nếu phiếu xác minh thay
-            đổi, hãy tạo lại bản nháp.
+            Đối chiếu kết quả Đọc và Nói trước khi duyệt. Nếu phiếu xác minh đã thay đổi, hãy tạo
+            lại bản nháp. Lộ trình đã công bố từ cùng phiếu sẽ được giữ nguyên.
           </AlertDescription>
         </Alert>
       )}

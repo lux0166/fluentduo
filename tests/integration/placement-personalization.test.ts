@@ -136,6 +136,62 @@ test('manual publication requires the exact confirmed decision and a fresh teach
     'published',
   );
 });
+test('approving first module keeps the published teacher plan for the same verified decision', async () => {
+  const f = await setup();
+  await f.observe('reading', true);
+  await f.observe('speaking', false);
+  await f.confirm();
+  const plans = ctx.app.get(PlansService);
+  const draft = await plans.create(f.teacher, f.enrollment, {
+    ...manual,
+    items: [
+      ...manual.items,
+      {
+        skill: 'speaking',
+        objective: 'Nói lại lịch cho người nghe',
+        target_date: null,
+        target_score: 80,
+      },
+      { skill: 'writing', objective: 'Viết thư xác nhận', target_date: null, target_score: null },
+    ],
+    base_plan_id: null,
+    base_version: 0,
+  });
+  await plans.publish(f.teacher, draft.id, { version: draft.version }, randomUUID());
+  const snapshot = async () =>
+    (
+      await ctx.db.query(
+        `SELECT p.id, p.goal, p.revision, i.id item_id, i.skill, i.objective, i.target_score
+    FROM learning_plans p JOIN learning_plan_items i ON i.plan_id=p.id
+    WHERE p.enrollment_id=$1 AND p.status='published' ORDER BY i.sequence_no`,
+        [f.enrollment],
+      )
+    ).rows;
+  const before = await snapshot();
+  assert.equal(before.length, 3);
+  const module = await f.draft();
+  const evidence = objectBody((await f.view()).recommendation);
+  const lessons = (
+    await ctx.db.query(
+      `SELECT title, plan_json FROM curriculum_lessons WHERE module_id=$1 ORDER BY lesson_index`,
+      [module.module_id],
+    )
+  ).rows;
+  assert.ok(lessons.length >= 3);
+  for (const lesson of lessons) {
+    const plan = objectBody(lesson.plan_json);
+    assert.deepEqual(plan.focus_skills, [evidence.skill]);
+    assert.doesNotMatch(
+      JSON.stringify([lesson.title, plan.core_tasks, plan.warm_up, plan.homework_hint]),
+      /warm-up|confirm-aloud|recheck-speaking/,
+    );
+  }
+  const published = await f.approve(module.module_id);
+  assert.equal(published.synced_plan_id, draft.id);
+  assert.deepEqual(await snapshot(), before);
+  assert.equal((await f.moduleRow(module.module_id)).status, 'approved');
+});
+
 test('direct entry uses transfer evidence and legacy enrollments remain available', async () => {
   const legacy = await setup(false);
   const plans = ctx.app.get(PlansService);

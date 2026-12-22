@@ -780,60 +780,79 @@ export class PceApprovalService {
         moduleId,
       );
       const decisionId = publication?.id;
-      let planAuthorId = ctx.mentor_id;
-      if (isTeacher && actor.id === ctx.mentor_id) {
-        planAuthorId = actor.id;
-      } else {
-        const hasTeacherProfile = await tx.query<{ user_id: string }>(
-          'SELECT user_id FROM teacher_profiles WHERE user_id = $1',
-          [actor.id],
-        );
-        if (hasTeacherProfile.rows[0]) {
-          planAuthorId = actor.id;
-        }
-      }
-
-      const revRes = await tx.query<{ next_rev: number }>(
-        'SELECT COALESCE(MAX(revision), 0)::int + 1 AS next_rev FROM learning_plans WHERE enrollment_id = $1',
-        [ctx.enrollment_id],
-      );
-      const nextRevision = Number(revRes.rows[0]?.next_rev ?? 1);
-
-      // Respect one_published_plan_idx by retiring any existing published plan first
-      await tx.query(
-        `UPDATE learning_plans
-         SET status = 'retired', version = version + 1
-         WHERE enrollment_id = $1 AND status = 'published'`,
-        [ctx.enrollment_id],
-      );
-
-      const planId = randomUUID();
-      const planGoal = `${finalTitle} (${ctx.module.target_cefr})`.slice(0, 500);
-      await tx.query(
-        `INSERT INTO learning_plans (id, enrollment_id, author_id, revision, goal, status, published_at)
-         VALUES ($1, $2, $3, $4, $5, 'published', $6)`,
-        [planId, ctx.enrollment_id, planAuthorId, nextRevision, planGoal, now],
-      );
-
-      if (decisionId)
-        await tx.query('UPDATE learning_plans SET placement_decision_id=$2 WHERE id=$1', [
-          planId,
-          decisionId,
-        ]);
       const firstRecommendation =
         ctx.module.module_index === 1 ? publication?.recommendation : undefined;
-      const fallbackSkills = firstRecommendation
-        ? [firstRecommendation.skill]
-        : extractFocusSkillsFromProfile(ctx.framework_learner_profile_json);
-      for (const [idx, objective] of effectiveObjectives.entries()) {
-        const skill = inferSkillForObjective(objective, fallbackSkills, idx);
-        await tx.query(
-          `INSERT INTO learning_plan_items (id, plan_id, sequence_no, skill, objective, target_score, target_date)
-           VALUES ($1, $2, $3, $4, $5, NULL, NULL)`,
-          [randomUUID(), planId, idx + 1, skill, objective.slice(0, 500)],
-        );
-      }
+      // A teacher can publish the verified plan before approving the first module.
+      // Reuse that exact revision so its other skills, deadlines and progress survive.
+      const verifiedPlan =
+        firstRecommendation && decisionId
+          ? (
+              await tx.query<{ id: string; revision: number }>(
+                `SELECT id, revision FROM learning_plans
+             WHERE enrollment_id=$1 AND status='published'
+               AND placement_review_required AND placement_decision_id=$2 FOR UPDATE`,
+                [ctx.enrollment_id, decisionId],
+              )
+            ).rows[0]
+          : undefined;
+      let planId: string;
+      let planRevision: number;
+      if (verifiedPlan) {
+        planId = verifiedPlan.id;
+        planRevision = verifiedPlan.revision;
+      } else {
+        let planAuthorId = ctx.mentor_id;
+        if (isTeacher && actor.id === ctx.mentor_id) {
+          planAuthorId = actor.id;
+        } else {
+          const hasTeacherProfile = await tx.query<{ user_id: string }>(
+            'SELECT user_id FROM teacher_profiles WHERE user_id = $1',
+            [actor.id],
+          );
+          if (hasTeacherProfile.rows[0]) {
+            planAuthorId = actor.id;
+          }
+        }
 
+        const revRes = await tx.query<{ next_rev: number }>(
+          'SELECT COALESCE(MAX(revision), 0)::int + 1 AS next_rev FROM learning_plans WHERE enrollment_id = $1',
+          [ctx.enrollment_id],
+        );
+        planRevision = Number(revRes.rows[0]?.next_rev ?? 1);
+
+        // Respect one_published_plan_idx by retiring any existing published plan first
+        await tx.query(
+          `UPDATE learning_plans
+         SET status = 'retired', version = version + 1
+         WHERE enrollment_id = $1 AND status = 'published'`,
+          [ctx.enrollment_id],
+        );
+
+        planId = randomUUID();
+        const planGoal = `${finalTitle} (${ctx.module.target_cefr})`.slice(0, 500);
+        await tx.query(
+          `INSERT INTO learning_plans (id, enrollment_id, author_id, revision, goal, status, published_at)
+         VALUES ($1, $2, $3, $4, $5, 'published', $6)`,
+          [planId, ctx.enrollment_id, planAuthorId, planRevision, planGoal, now],
+        );
+
+        if (decisionId)
+          await tx.query('UPDATE learning_plans SET placement_decision_id=$2 WHERE id=$1', [
+            planId,
+            decisionId,
+          ]);
+        const fallbackSkills = firstRecommendation
+          ? [firstRecommendation.skill]
+          : extractFocusSkillsFromProfile(ctx.framework_learner_profile_json);
+        for (const [idx, objective] of effectiveObjectives.entries()) {
+          const skill = inferSkillForObjective(objective, fallbackSkills, idx);
+          await tx.query(
+            `INSERT INTO learning_plan_items (id, plan_id, sequence_no, skill, objective, target_score, target_date)
+           VALUES ($1, $2, $3, $4, $5, NULL, NULL)`,
+            [randomUUID(), planId, idx + 1, skill, objective.slice(0, 500)],
+          );
+        }
+      }
       await tx.query(
         `UPDATE curriculum_modules
          SET title = $2,
@@ -928,7 +947,7 @@ export class PceApprovalService {
       await appendAudit(tx, actor, 'pce.module.approved', 'curriculum_module', moduleId, {
         enrollment_id: ctx.enrollment_id,
         synced_plan_id: planId,
-        revision: nextRevision,
+        revision: planRevision,
       });
 
       await deliverNotification(tx, {
