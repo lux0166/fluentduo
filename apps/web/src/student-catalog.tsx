@@ -46,6 +46,7 @@ import {
   formatTeacherSlotAvailability,
   groupSlotsByDay,
   rankTeachersForPlacement,
+  placementFromRoadmap,
   resolvePreferredTeacherId,
   type PlacementTarget,
 } from './trial-offer';
@@ -384,6 +385,14 @@ function EnrollCourseModal({
               </NativeSelect>
             </Field>
 
+            {placement.verifiedFocus && teachers.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                Ưu tiên {placement.verifiedFocus === 'reading' ? 'Đọc hiểu' : 'Nói'} theo lộ trình
+                đã duyệt.{' '}
+                {rankedTeachers.find((row) => row.teacher.id === teacherId)?.reason ??
+                  'Bạn có thể chọn bất kỳ giáo viên nào còn lịch.'}
+              </p>
+            )}
             {!teachers.length && <NoAvailableTeachersNotice />}
 
             {selectedTeacher && (
@@ -1029,7 +1038,11 @@ export function StudentCatalogPage({
           hasExistingEnrollment={hasExistingEnrollment}
           trialUsed={trialUsed}
           recommendation={recommendationMap.get(modalTarget.course.id)}
-          placement={{ level: selectedLevel, goal: selectedGoal }}
+          placement={{
+            ...placementFromRoadmap(result.data.pceRoadmap),
+            level: selectedLevel,
+            goal: selectedGoal,
+          }}
           initialTeacherId={modalTarget.initialTeacherId}
           initialRequestKind={modalTarget.initialRequestKind}
           onClose={() => setModalTarget(null)}

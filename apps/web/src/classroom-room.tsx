@@ -2659,6 +2659,7 @@ export function ClassroomRoomPage({
                   <TabsContent value="content" className="mt-0 flex flex-col gap-4">
                     <LessonAgendaPanel lesson={lesson} revision={lesson.version + agendaRev} />
                     <LessonPcePanel
+                      verificationOpen={Date.parse(lesson.starts_at) <= nowMs}
                       lessonId={lesson.id}
                       role={role}
                       canManage={canTeach && lesson.status !== 'cancelled' && !enrollmentClosed}

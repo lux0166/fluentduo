@@ -6,6 +6,7 @@ import {
   languageIssue,
   cleanReference,
   normalizeTaskLength,
+  localizeWritingTask,
   documentIssue,
   scheduleFromContext,
   readingFromContext,
@@ -240,4 +241,21 @@ test('each single reading answer comes from the stated duties and explicit cover
       readingFromContext({ ...input, tasks: input.tasks.map(() => input.tasks[0]) }, i),
     );
   }
+});
+
+test('NIM writing uses one scenario and removes contradictory generated translations', () => {
+  const task = localizeWritingTask({
+    id: 'task1',
+    weight: 0.4,
+    title_vi: 'chuối',
+    scenario_context_vi: 'Viết về chiến lược bán chuối',
+    instruction_vi: 'Trả lời về stratégie sản phẩm',
+    prompt_en: 'Please confirm the delivery of fresh mangoes on Monday.',
+    rubric_focus: ['stratégie', 'chuối'],
+    min_words: 50,
+    max_words: 120,
+  });
+  assert.match(task.prompt_en, /mangoes/);
+  assert.doesNotMatch(JSON.stringify(task), /chuối|stratégie/);
+  assert.match(task.instruction_vi, /50 đến 120/);
 });

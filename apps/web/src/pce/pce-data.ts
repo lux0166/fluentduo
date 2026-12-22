@@ -2192,3 +2192,62 @@ export async function loadTeacherEnrollmentEvaluations(
     throw error;
   }
 }
+
+export type PlacementView = Output<'/api/v1/lessons/{id}/placement-verification'>;
+export type TeacherPlacement = Extract<PlacementView, { context: string }>;
+export type PlacementObservation = Input<'/api/v1/lessons/{id}/placement-observations'>;
+export type PlacementDecision = Input<'/api/v1/lessons/{id}/placement-decision'>;
+
+export function placementPath(
+  lessonId: string,
+  operation: 'verification' | 'observations' | 'decision',
+) {
+  return '/lessons/' + encodeURIComponent(lessonId) + '/placement-' + operation;
+}
+export async function loadPlacement(lessonId: string, signal: AbortSignal) {
+  try {
+    const result = await request<PlacementView>(placementPath(lessonId, 'verification'), {
+      signal,
+    });
+    return result && ['provisional', 'review_required', 'confirmed'].includes(result.status)
+      ? result
+      : null;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null;
+    throw error;
+  }
+}
+
+// Only local development and a deliberately selected test build can load pilot forms.
+export const placementUiEnabled =
+  import.meta.env?.DEV || import.meta.env?.MODE === 'placement-test';
+const placementReasons = new Map([
+  [
+    'warm-up',
+    'Giáo viên sẽ kiểm tra Đọc và Nói qua một tình huống đổi lịch họp trong buổi học thử hoặc buổi đầu của gói học.',
+  ],
+  ['read-changes', 'Luyện phân biệt lịch cũ và lịch mới để chọn đúng ngày, giờ trong thông báo.'],
+  ['recheck-reading', 'Đối chiếu hai thông báo để kiểm tra lại cách bạn nhận ra thay đổi về lịch.'],
+  ['confirm-aloud', 'Luyện nói lại ngày và giờ để người nghe xác nhận đúng lịch.'],
+  [
+    'recheck-speaking',
+    'Thử để lại lời nhắn trong tình huống mới để kiểm tra khả năng tự xác nhận lịch.',
+  ],
+  ['conditional-schedule', 'Luyện thương lượng giờ họp khi một trong hai bên cần đổi lịch.'],
+]);
+export function placementTopic(topics?: readonly string[]) {
+  return placementUiEnabled ? topics?.find((topic) => placementReasons.has(topic)) : undefined;
+}
+export function placementRoadmapStep(roadmap?: PceRoadmapResponse | null) {
+  const framework = roadmap?.framework;
+  if (!framework || !placementUiEnabled) return null;
+  const outline = extractFrameworkRoadmap(framework)?.module_outlines?.find(
+    (item) => item.module_index === 1,
+  );
+  // Existing roadmaps can have a generic warm-up. Require the matching profile evidence too.
+  const topic = placementTopic(outline?.topics);
+  if (!topic || !extractFrameworkProfile(framework)?.weak_topics?.includes(topic)) return null;
+  const provisional = topic === 'warm-up';
+  if (!provisional && framework.status !== 'active') return null;
+  return { provisional, reason: placementReasons.get(topic) };
+}

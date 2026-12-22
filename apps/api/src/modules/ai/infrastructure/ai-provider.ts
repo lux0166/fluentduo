@@ -947,11 +947,20 @@ async function readJsonResponseWithLimit(
   }
 }
 
-export function parseOpenAiSsePayload(rawSse: string): {
+export function parseOpenAiSsePayload(
+  rawSse: string,
+  expectedModel?: string,
+): {
   content: string;
   inputTokens: number;
   outputTokens: number;
 } {
+  const strict = expectedModel !== undefined;
+  const invalid = (): never => {
+    throw new AiProviderException('AI_INVALID_OUTPUT', 'Unverified model stream');
+  };
+  let done = false;
+  let stopped = false;
   let content = '';
   let inputTokens = 0;
   let outputTokens = 0;
@@ -960,18 +969,43 @@ export function parseOpenAiSsePayload(rawSse: string): {
     const line = rawLine.trim();
     if (!line || line.startsWith(':') || !line.startsWith('data:')) continue;
     const data = line.slice('data:'.length).trim();
-    if (!data || data === '[DONE]') continue;
+    if (strict && (!data || done)) invalid();
+    if (data === '[DONE]') {
+      if (strict && !stopped) invalid();
+      done = true;
+      continue;
+    }
+    if (!data) continue;
     let chunk: unknown;
     try {
       chunk = JSON.parse(data) as unknown;
     } catch {
+      if (strict) invalid();
       continue;
     }
-    if (typeof chunk !== 'object' || chunk === null) continue;
+    if (typeof chunk !== 'object' || chunk === null) {
+      if (strict) invalid();
+      continue;
+    }
     const rec = chunk as Record<string, unknown>;
     const choices = Array.isArray(rec['choices']) ? rec['choices'] : [];
+    if (
+      strict &&
+      (rec['error'] ||
+        rec['model'] !== expectedModel ||
+        !Array.isArray(rec['choices']) ||
+        choices.length > 1)
+    )
+      invalid();
     const first =
       choices[0] && typeof choices[0] === 'object' ? (choices[0] as Record<string, unknown>) : null;
+    if (strict && choices.length) {
+      if (!first || stopped || (first['index'] !== undefined && first['index'] !== 0))
+        return invalid();
+      const reason = first['finish_reason'];
+      if (reason != null && reason !== 'stop') invalid();
+      stopped = reason === 'stop';
+    }
     const delta =
       first && typeof first['delta'] === 'object' && first['delta'] !== null
         ? (first['delta'] as Record<string, unknown>)
@@ -997,6 +1031,7 @@ export function parseOpenAiSsePayload(rawSse: string): {
     }
   }
 
+  if (strict && (!done || !stopped)) invalid();
   return { content, inputTokens, outputTokens };
 }
 
@@ -1126,6 +1161,7 @@ export async function executeOpenAiStructuredJson(params: {
   fallbackModel?: string | null | undefined;
   reasoningEffort?: AiReasoningEffort | undefined;
   skipJsonSchema?: boolean | undefined;
+  requireExactModel?: boolean | undefined;
   stream?: boolean | undefined;
   retryOnTimeout?: boolean | undefined;
   timeoutMs: number;
@@ -1218,7 +1254,12 @@ export async function executeOpenAiStructuredJson(params: {
         ...(effectiveMaxTokens !== undefined ? { max_tokens: effectiveMaxTokens } : {}),
         ...(includeReasoning ? { reasoning: { effort: effectiveReasoningEffort } } : {}),
         ...(sendNvidiaNoThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-        ...(params.stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+        ...(params.stream
+          ? {
+              stream: true,
+              ...(params.requireExactModel ? {} : { stream_options: { include_usage: true } }),
+            }
+          : {}),
       };
 
       if (mode === 'json_schema') {
@@ -1297,7 +1338,10 @@ export async function executeOpenAiStructuredJson(params: {
 
     if (params.stream && contentType.includes('text/event-stream')) {
       const sseBytes = await readResponseBytesWithLimit(okResponse, MAX_JSON_RESPONSE_BYTES);
-      const sseParsed = parseOpenAiSsePayload(sseBytes.toString('utf8'));
+      const sseParsed = parseOpenAiSsePayload(
+        sseBytes.toString('utf8'),
+        params.requireExactModel ? targetModel : undefined,
+      );
       rawContent = sseParsed.content;
       inputTokens = sseParsed.inputTokens;
       outputTokens = sseParsed.outputTokens;
@@ -1309,6 +1353,8 @@ export async function executeOpenAiStructuredJson(params: {
       );
       const record =
         typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+      if (params.requireExactModel && record['model'] !== targetModel)
+        throw new AiProviderException('AI_INVALID_OUTPUT', 'Unverified model identity');
       const choices = Array.isArray(record['choices']) ? record['choices'] : [];
       const firstChoice =
         choices[0] && typeof choices[0] === 'object'
@@ -2657,6 +2703,8 @@ export async function executeOpenAiTtsAudio(params: {
 }
 
 export interface OpenAiAdapterOptions {
+  stream?: boolean | undefined;
+  requireExactModel?: boolean | undefined;
   fallbackModel?: string | null | undefined;
   reasoningEffort?: AiReasoningEffort | undefined;
   skipJsonSchema?: boolean | undefined;
@@ -2687,6 +2735,8 @@ export class LiveOpenAiCompatibleAdapter implements AiProviderAdapter {
       fallbackModel: this.options?.fallbackModel,
       reasoningEffort: this.options?.reasoningEffort,
       skipJsonSchema: this.options?.skipJsonSchema,
+      stream: this.options?.stream,
+      requireExactModel: this.options?.requireExactModel,
       timeoutMs: this.timeoutMs,
       fetchFn: this.fetchFn,
       dnsLookup: this.dnsLookup,

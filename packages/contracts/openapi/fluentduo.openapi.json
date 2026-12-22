@@ -138834,6 +138834,40 @@
                     "ai_assessment_available": {
                       "type": "boolean"
                     },
+                    "attempt_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exam_source": {
+                      "type": "string",
+                      "enum": [
+                        "ai",
+                        "bank"
+                      ]
+                    },
+                    "form_version": {
+                      "type": "string"
+                    },
+                    "grading_state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "running",
+                        "retryable",
+                        "scored",
+                        "not_applicable"
+                      ]
+                    },
+                    "writing_state": {
+                      "type": "string",
+                      "enum": [
+                        "not_attempted",
+                        "insufficient",
+                        "pending_ai_retry",
+                        "scored"
+                      ]
+                    },
                     "speaking_mode": {
                       "type": "string",
                       "enum": [
@@ -139311,7 +139345,8 @@
                           "type": "string",
                           "enum": [
                             "ai_live",
-                            "fixture"
+                            "fixture",
+                            "bank"
                           ]
                         },
                         "model": {
@@ -141423,6 +141458,40 @@
                     "ai_assessment_available": {
                       "type": "boolean"
                     },
+                    "attempt_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exam_source": {
+                      "type": "string",
+                      "enum": [
+                        "ai",
+                        "bank"
+                      ]
+                    },
+                    "form_version": {
+                      "type": "string"
+                    },
+                    "grading_state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "running",
+                        "retryable",
+                        "scored",
+                        "not_applicable"
+                      ]
+                    },
+                    "writing_state": {
+                      "type": "string",
+                      "enum": [
+                        "not_attempted",
+                        "insufficient",
+                        "pending_ai_retry",
+                        "scored"
+                      ]
+                    },
                     "speaking_mode": {
                       "type": "string",
                       "enum": [
@@ -141900,7 +141969,8 @@
                           "type": "string",
                           "enum": [
                             "ai_live",
-                            "fixture"
+                            "fixture",
+                            "bank"
                           ]
                         },
                         "model": {
@@ -143555,6 +143625,2123 @@
           }
         ],
         "summary": "",
+        "tags": [
+          "first-conversation"
+        ]
+      }
+    },
+    "/api/v1/lessons/{id}/placement-verification": {
+      "get": {
+        "operationId": "PlacementVerificationController_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "provisional",
+                            "review_required",
+                            "confirmed"
+                          ]
+                        },
+                        "skill_profile": {
+                          "type": "object",
+                          "properties": {
+                            "reading": {
+                              "type": "object",
+                              "properties": {
+                                "independent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "assisted": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "transfer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "speaking": {
+                              "type": "object",
+                              "properties": {
+                                "independent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "assisted": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "transfer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "listening": {
+                              "type": "object",
+                              "properties": {
+                                "independent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "assisted": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "transfer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "context": {
+                          "type": "string",
+                          "enum": [
+                            "trial",
+                            "first_paid"
+                          ]
+                        },
+                        "attempt_id": {
+                          "nullable": true,
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "provisional",
+                            "review_required",
+                            "confirmed"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "bank",
+                            "direct"
+                          ]
+                        },
+                        "skill_profile": {
+                          "type": "object",
+                          "properties": {
+                            "reading": {
+                              "type": "object",
+                              "properties": {
+                                "independent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "assisted": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "transfer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "speaking": {
+                              "type": "object",
+                              "properties": {
+                                "independent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "assisted": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "transfer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "listening": {
+                              "type": "object",
+                              "properties": {
+                                "independent": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "assisted": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "transfer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "correct": {
+                                      "nullable": true,
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "completed": {
+                                      "nullable": true,
+                                      "type": "boolean"
+                                    },
+                                    "missedRequired": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "correct",
+                                    "total",
+                                    "completed",
+                                    "missedRequired"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "recommendation": {
+                          "type": "object",
+                          "properties": {
+                            "task_id": {
+                              "type": "string",
+                              "enum": [
+                                "warm-up",
+                                "read-changes",
+                                "recheck-speaking",
+                                "confirm-aloud",
+                                "conditional-schedule",
+                                "recheck-reading"
+                              ]
+                            },
+                            "skill": {
+                              "type": "string",
+                              "enum": [
+                                "reading",
+                                "speaking"
+                              ]
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "material": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "activity": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "hint": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 2
+                            },
+                            "goal": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 120
+                            },
+                            "success_criterion": {
+                              "type": "string"
+                            },
+                            "teacher_reason": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "rules"
+                              ]
+                            },
+                            "evidence_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "ai_state": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "available",
+                                "partial",
+                                "disagreement"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "task_id",
+                            "skill",
+                            "title",
+                            "activity",
+                            "hint",
+                            "reason",
+                            "goal",
+                            "success_criterion",
+                            "teacher_reason",
+                            "source",
+                            "evidence_ids",
+                            "ai_state"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "comparison": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
+                            "rubric": {
+                              "type": "string"
+                            },
+                            "gap": {
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "maxCriterionGap": {
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "missingSources": {
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "models": {
+                              "minItems": 2,
+                              "maxItems": 2,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "writing": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "score": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 100
+                                      },
+                                      "tasks": {
+                                        "minItems": 2,
+                                        "maxItems": 2,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "enum": [
+                                                "task1",
+                                                "task2"
+                                              ]
+                                            },
+                                            "score": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 100
+                                            },
+                                            "points": {
+                                              "minItems": 4,
+                                              "maxItems": 4,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "criterion": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "task_achievement",
+                                                      "coherence",
+                                                      "lexical_resource",
+                                                      "grammar_accuracy"
+                                                    ]
+                                                  },
+                                                  "score": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 100
+                                                  },
+                                                  "source": {
+                                                    "nullable": true,
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "exclusiveMinimum": true,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "quote": {
+                                                    "nullable": true,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "criterion",
+                                                  "score",
+                                                  "source",
+                                                  "quote"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "score",
+                                            "points"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "score",
+                                      "tasks"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "model",
+                                  "writing"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "rubric",
+                            "gap",
+                            "maxCriterionGap",
+                            "missingSources",
+                            "models"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "writing_action": {
+                          "type": "string",
+                          "enum": [
+                            "accept",
+                            "recheck",
+                            "defer"
+                          ]
+                        },
+                        "reviews": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "skill": {
+                                "type": "string",
+                                "enum": [
+                                  "reading",
+                                  "speaking",
+                                  "listening"
+                                ]
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "agreement",
+                                  "disagreement",
+                                  "insufficient",
+                                  "unavailable"
+                                ]
+                              },
+                              "ratings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "slot": {
+                                      "type": "string",
+                                      "enum": [
+                                        "A",
+                                        "B"
+                                      ]
+                                    },
+                                    "model": {
+                                      "type": "string"
+                                    },
+                                    "prediction": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pass",
+                                        "fail",
+                                        "insufficient"
+                                      ]
+                                    },
+                                    "reason_vi": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "slot",
+                                    "model",
+                                    "prediction",
+                                    "reason_vi"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "skill",
+                              "status",
+                              "ratings"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "skill": {
+                                "type": "string",
+                                "enum": [
+                                  "reading",
+                                  "speaking",
+                                  "listening"
+                                ]
+                              },
+                              "phase": {
+                                "type": "string",
+                                "enum": [
+                                  "independent",
+                                  "assisted",
+                                  "transfer"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "skill",
+                              "phase"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "skill": {
+                                "type": "string",
+                                "enum": [
+                                  "reading",
+                                  "speaking",
+                                  "listening"
+                                ]
+                              },
+                              "phase": {
+                                "type": "string",
+                                "enum": [
+                                  "independent",
+                                  "assisted",
+                                  "transfer"
+                                ]
+                              },
+                              "task_version": {
+                                "type": "string",
+                                "enum": [
+                                  "listening-v1",
+                                  "listening-transfer-v1",
+                                  "reading-v1",
+                                  "reading-transfer-v1",
+                                  "speaking-v1",
+                                  "speaking-transfer-v1",
+                                  "reading-transfer-v2",
+                                  "speaking-transfer-v2"
+                                ]
+                              },
+                              "prompt": {
+                                "type": "string"
+                              },
+                              "instruction": {
+                                "type": "string"
+                              },
+                              "fields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "skill",
+                              "phase",
+                              "task_version",
+                              "prompt",
+                              "instruction",
+                              "fields"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "observations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "attempt_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "revision": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 2147483647
+                              },
+                              "result": {
+                                "type": "object",
+                                "properties": {
+                                  "correct": {
+                                    "nullable": true,
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "completed": {
+                                    "nullable": true,
+                                    "type": "boolean"
+                                  },
+                                  "missedRequired": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "correct",
+                                  "total",
+                                  "completed",
+                                  "missedRequired"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "skill": {
+                                "type": "string",
+                                "enum": [
+                                  "reading",
+                                  "speaking",
+                                  "listening"
+                                ]
+                              },
+                              "phase": {
+                                "type": "string",
+                                "enum": [
+                                  "independent",
+                                  "assisted",
+                                  "transfer"
+                                ]
+                              },
+                              "task_version": {
+                                "type": "string",
+                                "enum": [
+                                  "listening-v1",
+                                  "listening-transfer-v1",
+                                  "reading-v1",
+                                  "reading-transfer-v1",
+                                  "speaking-v1",
+                                  "speaking-transfer-v1",
+                                  "reading-transfer-v2",
+                                  "speaking-transfer-v2"
+                                ]
+                              },
+                              "fields": {
+                                "type": "object",
+                                "properties": {
+                                  "day": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 60
+                                  },
+                                  "time": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 60
+                                  },
+                                  "room": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 60
+                                  },
+                                  "preparation": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "support": {
+                                "maxItems": 5,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                }
+                              },
+                              "replaces_id": {
+                                "nullable": true,
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "attempt_id",
+                              "revision",
+                              "result",
+                              "skill",
+                              "phase",
+                              "task_version",
+                              "fields",
+                              "support",
+                              "replaces_id"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "online": {
+                          "type": "object",
+                          "properties": {
+                            "simulation": {
+                              "type": "boolean"
+                            },
+                            "correct": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "total": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "reading_ratings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "rater_slot": {
+                                    "type": "string",
+                                    "enum": [
+                                      "A",
+                                      "B"
+                                    ]
+                                  },
+                                  "model_version": {
+                                    "type": "string"
+                                  },
+                                  "reason_vi": {
+                                    "type": "string"
+                                  },
+                                  "prediction": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass",
+                                      "fail",
+                                      "insufficient"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "rater_slot",
+                                  "model_version",
+                                  "reason_vi",
+                                  "prediction"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "simulation",
+                            "correct",
+                            "total",
+                            "reading_ratings"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "context",
+                        "attempt_id",
+                        "revision",
+                        "status",
+                        "source",
+                        "skill_profile",
+                        "required",
+                        "tasks",
+                        "observations"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      }
+    },
+    "/api/v1/lessons/{id}/placement-observations": {
+      "post": {
+        "operationId": "PlacementVerificationController_recordObservation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "attempt_id": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "skill": {
+                    "type": "string",
+                    "enum": [
+                      "reading",
+                      "speaking",
+                      "listening"
+                    ]
+                  },
+                  "phase": {
+                    "type": "string",
+                    "enum": [
+                      "independent",
+                      "assisted",
+                      "transfer"
+                    ]
+                  },
+                  "task_version": {
+                    "type": "string",
+                    "enum": [
+                      "listening-v1",
+                      "listening-transfer-v1",
+                      "reading-v1",
+                      "reading-transfer-v1",
+                      "speaking-v1",
+                      "speaking-transfer-v1",
+                      "reading-transfer-v2",
+                      "speaking-transfer-v2"
+                    ]
+                  },
+                  "fields": {
+                    "type": "object",
+                    "properties": {
+                      "day": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "time": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "room": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "preparation": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "support": {
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    }
+                  },
+                  "technical_issue": {
+                    "type": "boolean"
+                  },
+                  "replaces_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "attempt_id",
+                  "expected_revision",
+                  "skill",
+                  "phase",
+                  "task_version",
+                  "fields",
+                  "support"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "attempt_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "correct": {
+                          "nullable": true,
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "nullable": true,
+                          "type": "boolean"
+                        },
+                        "missedRequired": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "correct",
+                        "total",
+                        "completed",
+                        "missedRequired"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "attempt_id",
+                    "revision",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "first-conversation"
+        ]
+      }
+    },
+    "/api/v1/lessons/{id}/placement-decision": {
+      "post": {
+        "operationId": "PlacementVerificationController_reviewPlacement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "attempt_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "evidence_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "confirm",
+                      "request_more"
+                    ]
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 800
+                  },
+                  "writing_review": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "accept",
+                          "recheck",
+                          "defer"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "attempt_id",
+                  "evidence_version",
+                  "action",
+                  "rationale"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "attempt_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "evidence_version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "provisional",
+                        "review_required",
+                        "confirmed"
+                      ]
+                    },
+                    "skill_profile": {
+                      "type": "object",
+                      "properties": {
+                        "reading": {
+                          "type": "object",
+                          "properties": {
+                            "independent": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "assisted": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "transfer": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "speaking": {
+                          "type": "object",
+                          "properties": {
+                            "independent": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "assisted": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "transfer": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "listening": {
+                          "type": "object",
+                          "properties": {
+                            "independent": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "assisted": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "transfer": {
+                              "type": "object",
+                              "properties": {
+                                "correct": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "completed": {
+                                  "nullable": true,
+                                  "type": "boolean"
+                                },
+                                "missedRequired": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "correct",
+                                "total",
+                                "completed",
+                                "missedRequired"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "attempt_id",
+                    "evidence_version",
+                    "status",
+                    "skill_profile"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
         "tags": [
           "first-conversation"
         ]

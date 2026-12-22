@@ -5384,6 +5384,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/placement-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PlacementVerificationController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/placement-observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlacementVerificationController_recordObservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/placement-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlacementVerificationController_reviewPlacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/dashboard": {
         parameters: {
             query?: never;
@@ -42692,6 +42740,15 @@ export interface operations {
                         /** @enum {string} */
                         blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1" | "ai-placement-v2";
                         ai_assessment_available: boolean;
+                        /** Format: uuid */
+                        attempt_id?: string;
+                        /** @enum {string} */
+                        exam_source?: "ai" | "bank";
+                        form_version?: string;
+                        /** @enum {string} */
+                        grading_state?: "pending" | "running" | "retryable" | "scored" | "not_applicable";
+                        /** @enum {string} */
+                        writing_state?: "not_attempted" | "insufficient" | "pending_ai_retry" | "scored";
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
                         listening: {
@@ -42770,7 +42827,7 @@ export interface operations {
                             generation_id: string;
                             generated_at: string;
                             /** @enum {string} */
-                            provenance: "ai_live" | "fixture";
+                            provenance: "ai_live" | "fixture" | "bank";
                             model: string;
                             theme_label: string;
                             recommended_minutes: number;
@@ -43199,6 +43256,15 @@ export interface operations {
                         /** @enum {string} */
                         blueprint: "quick-check-v1" | "quick-check-v2" | "quick-check-v3" | "quick-check-v4" | "quick-check-v5" | "quick-check-v6" | "deep-placement-v1" | "ai-placement-v1" | "ai-placement-v2";
                         ai_assessment_available: boolean;
+                        /** Format: uuid */
+                        attempt_id?: string;
+                        /** @enum {string} */
+                        exam_source?: "ai" | "bank";
+                        form_version?: string;
+                        /** @enum {string} */
+                        grading_state?: "pending" | "running" | "retryable" | "scored" | "not_applicable";
+                        /** @enum {string} */
+                        writing_state?: "not_attempted" | "insufficient" | "pending_ai_retry" | "scored";
                         /** @enum {string} */
                         speaking_mode: "live" | "fixture" | "unavailable";
                         listening: {
@@ -43277,7 +43343,7 @@ export interface operations {
                             generation_id: string;
                             generated_at: string;
                             /** @enum {string} */
-                            provenance: "ai_live" | "fixture";
+                            provenance: "ai_live" | "fixture" | "bank";
                             model: string;
                             theme_label: string;
                             recommended_minutes: number;
@@ -43583,6 +43649,480 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlacementVerificationController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "provisional" | "review_required" | "confirmed";
+                        skill_profile?: {
+                            reading?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                            speaking?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                            listening?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                        };
+                    } | {
+                        /** @enum {string} */
+                        context: "trial" | "first_paid";
+                        /** Format: uuid */
+                        attempt_id: string | null;
+                        revision: number;
+                        /** @enum {string} */
+                        status: "provisional" | "review_required" | "confirmed";
+                        /** @enum {string} */
+                        source: "ai" | "bank" | "direct";
+                        skill_profile: {
+                            reading?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                            speaking?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                            listening?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                        };
+                        recommendation?: {
+                            /** @enum {string} */
+                            task_id: "warm-up" | "read-changes" | "recheck-speaking" | "confirm-aloud" | "conditional-schedule" | "recheck-reading";
+                            /** @enum {string} */
+                            skill: "reading" | "speaking";
+                            title: string;
+                            material?: string;
+                            activity: string;
+                            hint: string;
+                            reason: string;
+                            goal: string;
+                            success_criterion: string;
+                            teacher_reason: string;
+                            /** @enum {string} */
+                            source: "rules";
+                            evidence_ids: string[];
+                            /** @enum {string} */
+                            ai_state: "pending" | "available" | "partial" | "disagreement";
+                        };
+                        comparison?: {
+                            key: string;
+                            rubric: string;
+                            gap: number | null;
+                            maxCriterionGap: number | null;
+                            missingSources: number | null;
+                            models: {
+                                model: string;
+                                writing: {
+                                    score: number;
+                                    tasks: {
+                                        /** @enum {string} */
+                                        id: "task1" | "task2";
+                                        score: number;
+                                        points: {
+                                            /** @enum {string} */
+                                            criterion: "task_achievement" | "coherence" | "lexical_resource" | "grammar_accuracy";
+                                            score: number;
+                                            source: number | null;
+                                            quote: string | null;
+                                        }[];
+                                    }[];
+                                } | null;
+                            }[];
+                        };
+                        /** @enum {string} */
+                        writing_action?: "accept" | "recheck" | "defer";
+                        reviews?: {
+                            /** @enum {string} */
+                            skill: "reading" | "speaking" | "listening";
+                            /** @enum {string} */
+                            status: "agreement" | "disagreement" | "insufficient" | "unavailable";
+                            ratings: {
+                                /** @enum {string} */
+                                slot: "A" | "B";
+                                model: string;
+                                /** @enum {string} */
+                                prediction: "pass" | "fail" | "insufficient";
+                                reason_vi: string;
+                            }[];
+                        }[];
+                        required: {
+                            /** @enum {string} */
+                            skill: "reading" | "speaking" | "listening";
+                            /** @enum {string} */
+                            phase: "independent" | "assisted" | "transfer";
+                        }[];
+                        tasks: {
+                            /** @enum {string} */
+                            skill: "reading" | "speaking" | "listening";
+                            /** @enum {string} */
+                            phase: "independent" | "assisted" | "transfer";
+                            /** @enum {string} */
+                            task_version: "listening-v1" | "listening-transfer-v1" | "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1" | "reading-transfer-v2" | "speaking-transfer-v2";
+                            prompt: string;
+                            instruction: string;
+                            fields: string[];
+                        }[];
+                        observations: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            attempt_id: string;
+                            revision: number;
+                            result: {
+                                correct: number | null;
+                                total: number;
+                                completed: boolean | null;
+                                missedRequired: string[];
+                            };
+                            /** @enum {string} */
+                            skill: "reading" | "speaking" | "listening";
+                            /** @enum {string} */
+                            phase: "independent" | "assisted" | "transfer";
+                            /** @enum {string} */
+                            task_version: "listening-v1" | "listening-transfer-v1" | "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1" | "reading-transfer-v2" | "speaking-transfer-v2";
+                            fields: {
+                                day?: string;
+                                time?: string;
+                                room?: string;
+                                preparation?: string;
+                            };
+                            support: string[];
+                            /** Format: uuid */
+                            replaces_id: string | null;
+                        }[];
+                        online?: {
+                            simulation: boolean;
+                            correct: number;
+                            total: number;
+                            reading_ratings: {
+                                /** @enum {string} */
+                                rater_slot: "A" | "B";
+                                model_version: string;
+                                reason_vi: string;
+                                /** @enum {string} */
+                                prediction: "pass" | "fail" | "insufficient";
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlacementVerificationController_recordObservation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    attempt_id: string | null;
+                    expected_revision: number;
+                    /** @enum {string} */
+                    skill: "reading" | "speaking" | "listening";
+                    /** @enum {string} */
+                    phase: "independent" | "assisted" | "transfer";
+                    /** @enum {string} */
+                    task_version: "listening-v1" | "listening-transfer-v1" | "reading-v1" | "reading-transfer-v1" | "speaking-v1" | "speaking-transfer-v1" | "reading-transfer-v2" | "speaking-transfer-v2";
+                    fields: {
+                        day?: string;
+                        time?: string;
+                        room?: string;
+                        preparation?: string;
+                    };
+                    support: string[];
+                    technical_issue?: boolean;
+                    /** Format: uuid */
+                    replaces_id?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        attempt_id: string;
+                        revision: number;
+                        result: {
+                            correct: number | null;
+                            total: number;
+                            completed: boolean | null;
+                            missedRequired: string[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    PlacementVerificationController_reviewPlacement: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    attempt_id: string;
+                    evidence_version: number;
+                    /** @enum {string} */
+                    action: "confirm" | "request_more";
+                    rationale: string;
+                    writing_review?: {
+                        key: string;
+                        /** @enum {string} */
+                        action: "accept" | "recheck" | "defer";
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        attempt_id: string;
+                        evidence_version: number;
+                        /** @enum {string} */
+                        status: "provisional" | "review_required" | "confirmed";
+                        skill_profile: {
+                            reading?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                            speaking?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                            listening?: {
+                                independent?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                assisted?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                                transfer?: {
+                                    correct: number | null;
+                                    total: number;
+                                    completed: boolean | null;
+                                    missedRequired: string[];
+                                };
+                            };
+                        };
+                    };
+                };
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];

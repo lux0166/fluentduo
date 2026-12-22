@@ -1,5 +1,16 @@
 import { z } from 'zod';
 
+const studentIds = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.uuid()));
+
 const booleanEnv = (fallback: 'true' | 'false') =>
   z
     .enum(['true', 'false'])
@@ -254,6 +265,32 @@ const envSchema = z
 
     FIRST_CONVERSATION_ENABLED: booleanEnv('false'),
     FIRST_CONVERSATION_ASSESSMENT_ENABLED: booleanEnv('false'),
+    PLACEMENT_PILOT_ENABLED: booleanEnv('false'),
+    PLACEMENT_ISOLATED_QA: booleanEnv('false'),
+    PLACEMENT_BANK_SHA256: emptyToUndefined(
+      z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    ),
+    PLACEMENT_WORKER_ENABLED: booleanEnv('false'),
+    PLACEMENT_EVIDENCE_ENABLED: booleanEnv('false'),
+    PLACEMENT_RATERS_LIVE: booleanEnv('false'),
+    PLACEMENT_DUAL_WRITING_ENABLED: booleanEnv('false'),
+    PLACEMENT_WRITING_LIVE: booleanEnv('false'),
+    PLACEMENT_WRITING_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    PLACEMENT_RATER_A_URL: emptyToUndefined(
+      z.url().refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL required').optional(),
+    ),
+    PLACEMENT_RATER_A_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    PLACEMENT_RATER_A_KEY: emptyToUndefined(z.string().min(8).optional()),
+    PLACEMENT_RATER_B_URL: emptyToUndefined(
+      z.url().refine(isSafeOutboundHttpsUrl, 'Safe public HTTPS URL required').optional(),
+    ),
+    PLACEMENT_RATER_B_MODEL: emptyToUndefined(z.string().trim().min(1).max(120).optional()),
+    PLACEMENT_RATER_B_KEY: emptyToUndefined(z.string().min(8).optional()),
+    PLACEMENT_STUDENT_IDS: studentIds,
+    PLACEMENT_CHALLENGE_STUDENT_IDS: studentIds,
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
     SIGNUP_EMAIL_TRANSPORT: z.enum(['disabled', 'resend', 'local']).default('disabled'),
     SIGNUP_EMAIL_FROM: emptyToUndefined(z.email().max(254).optional()),

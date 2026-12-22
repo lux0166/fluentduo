@@ -327,7 +327,10 @@ test('FirstConversationAssessmentService honors session.assessment_mode (quick v
           rowCount: 1,
         };
       }
-      if (normalized.includes('FROM first_conversation_assessments WHERE student_id=$1')) {
+      if (
+        normalized.includes('FROM first_conversation_assessments a ') &&
+        normalized.includes('WHERE a.student_id=$1')
+      ) {
         const bp = insertedBlueprints.get(studentId);
         if (!bp) return { rows: [] as T[], rowCount: 0 };
         return {

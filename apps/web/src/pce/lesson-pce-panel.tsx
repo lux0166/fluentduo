@@ -1,3 +1,4 @@
+import { PlacementVerificationPanel } from '../placement-verification-panel';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { IconCheck, IconExternalLink, IconPlus, IconRefresh, IconX } from '@tabler/icons-react';
@@ -19,6 +20,7 @@ import {
   isPdfAssetMime,
   isStudentVisiblePackage,
   loadLessonPcePackages,
+  placementUiEnabled,
   normalizeFrameworkStatusBadge,
   normalizeProvenanceBadge,
   normalizeStudentProvenanceBadge,
@@ -736,6 +738,29 @@ export function LessonPcePanelContent({
 }
 
 export function LessonPcePanel({
+  verificationOpen,
+  verificationEnrollment,
+  ...props
+}: Parameters<typeof LessonMaterials>[0] & {
+  verificationOpen?: boolean;
+  verificationEnrollment?: string;
+}) {
+  return (
+    <>
+      {placementUiEnabled && (props.role === 'student' || props.canManage) && (
+        <PlacementVerificationPanel
+          key={props.role + ':' + props.lessonId}
+          role={props.role}
+          {...(verificationEnrollment ? { enrollment: verificationEnrollment } : {})}
+          verificationOpen={verificationOpen === true}
+          lessonId={props.lessonId}
+        />
+      )}
+      <LessonMaterials {...props} />
+    </>
+  );
+}
+function LessonMaterials({
   lessonId,
   role,
   canManage = false,

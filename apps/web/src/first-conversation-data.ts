@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { registerSessionCacheClearer, request, type Input, type Output } from './api';
 
 export const firstConversationPath = '/student/bat-dau';
@@ -14,13 +14,33 @@ export function loadQuickCheck(signal: AbortSignal) {
   return request<QuickCheckView>(firstConversationAssessmentApi, { signal });
 }
 
-export function useAssessmentPolling(pending: boolean, refreshing: boolean, reload: () => void) {
+export function useAssessmentPolling(
+  pending: boolean,
+  refreshing: boolean,
+  reload: () => void,
+  attempt?: string,
+) {
+  const budget = useRef({ attempt, remaining: 12 });
   useEffect(() => {
+    if (!pending || attempt !== budget.current.attempt) budget.current = { attempt, remaining: 12 };
     if (!pending || refreshing) return;
     let timer: number | undefined;
     function schedule() {
       window.clearTimeout(timer);
-      if (document.visibilityState === 'visible') timer = window.setTimeout(reload, 2_500);
+      if (document.visibilityState === 'visible' && (!attempt || budget.current.remaining > 0))
+        // Keep the 12-read cap, spreading later reads across the worker's first retry.
+        timer = window.setTimeout(
+          () => {
+            if (document.visibilityState !== 'visible') return;
+            if (attempt) budget.current.remaining--;
+            reload();
+          },
+          !attempt || budget.current.remaining > 8
+            ? 2_500
+            : budget.current.remaining > 4
+              ? 10_000
+              : 20_000,
+        );
     }
     schedule();
     document.addEventListener('visibilitychange', schedule);
@@ -28,7 +48,7 @@ export function useAssessmentPolling(pending: boolean, refreshing: boolean, relo
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [pending, refreshing, reload]);
+  }, [pending, refreshing, reload, attempt]);
 }
 
 type Contract = '/api/v1/student/first-conversation';

@@ -532,6 +532,8 @@ function TeacherLessonContent({ id, user }: { id: string; user: User }) {
             />
           </Suspense>
           <LessonPcePanel
+            verificationEnrollment={lesson.enrollment_id}
+            verificationOpen={Date.parse(lesson.starts_at) <= now}
             lessonId={lesson.id}
             role="teacher"
             canManage={canTeach && lesson.status !== 'cancelled' && !enrollmentClosed}

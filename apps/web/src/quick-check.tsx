@@ -42,6 +42,7 @@ import {
   type QuickCheckView,
 } from './first-conversation-data';
 import {
+  placementUiEnabled,
   extractFrameworkRoadmap,
   extractRoadmapAiProfileSummary,
   generateStudentPceRoadmap,
@@ -781,7 +782,12 @@ export function QuickCheckPage({
       try {
         return await loadQuickCheck(signal);
       } catch (error) {
-        if (error instanceof ApiError && error.code === 'INVALID_STATE') return null;
+        if (
+          error instanceof ApiError &&
+          (error.code === 'INVALID_STATE' ||
+            (placementUiEnabled && error.status === 404 && error.code === 'NOT_FOUND'))
+        )
+          return null;
         throw error;
       }
     },
@@ -860,7 +866,17 @@ export function QuickCheckPage({
   useEffect(() => {
     if (ready) title.current?.focus();
   }, [ready, phase]);
-  useAssessmentPolling(pending, refreshing, reload);
+  const waitingForWriting =
+    !!view?.attempt_id &&
+    (view.grading_state === 'pending' ||
+      view.grading_state === 'running' ||
+      view.grading_state === 'retryable');
+  useAssessmentPolling(
+    pending || waitingForWriting,
+    refreshing || action.busy,
+    reload,
+    view?.attempt_id,
+  );
 
   if (result.state === 'loading') return <PublicStatus title="Đang mở bài đánh giá…" loading />;
   if (result.state === 'ready' && result.data === null) {
@@ -945,7 +961,7 @@ export function QuickCheckPage({
           true,
         );
         version += 1;
-        if (session?.speaking_result?.source === 'ai') {
+        if (!currentView.attempt_id && session?.speaking_result?.source === 'ai') {
           await action.send<void>(
             firstConversationApi,
             {
@@ -978,7 +994,7 @@ export function QuickCheckPage({
         );
       }
     } else if (currentView.onboarding_step === 'proposal') {
-      if (useEvidence) {
+      if (useEvidence && !currentView.attempt_id) {
         await action.send<void>(
           firstConversationApi,
           {
@@ -999,7 +1015,11 @@ export function QuickCheckPage({
         },
         true,
       );
-    } else if (currentView.onboarding_step === 'completed' && useEvidence) {
+    } else if (
+      currentView.onboarding_step === 'completed' &&
+      useEvidence &&
+      !currentView.attempt_id
+    ) {
       await action.send<void>(
         firstConversationApi,
         {
@@ -1199,6 +1219,11 @@ export function QuickCheckPage({
           </nav>
         )}
 
+        {view.attempt_id && view.exam_source === 'bank' && phase === 'ai_active' && (
+          <p className="m-0 text-sm font-medium text-[color:var(--aw-muted)]">
+            Đề từ ngân hàng câu hỏi
+          </p>
+        )}
         <div className={phase === 'ai_active' ? 'sr-only' : 'aw-page-header'}>
           <h1 ref={title} tabIndex={-1} className="aw-page-title">
             {heading}
@@ -1492,24 +1517,27 @@ export function QuickCheckPage({
             evaluation={session.ai_evaluation}
             roadmap={roadmap}
             roadmapLoading={roadmapLoading}
-            onRegenerateRoadmap={() => void handleRegenerateRoadmap()}
+            onRegenerateRoadmap={view.attempt_id ? undefined : () => void handleRegenerateRoadmap()}
             regeneratingRoadmap={regeneratingRoadmap}
             regenerateError={regenerateError}
             retryingGrading={retryingGrading}
-            onRetryGrading={() =>
-              run(async () => {
-                setRetryingGrading(true);
-                try {
-                  await update({ action: 'retry_ai_grading', version: session.version });
-                  invalidateFirstConversationCache();
-                  invalidateStudentPceRoadmapCache();
-                  setSaveState('saved');
-                  reload();
-                  reloadRoadmap();
-                } finally {
-                  setRetryingGrading(false);
-                }
-              })
+            onRetryGrading={
+              view.attempt_id && view.grading_state !== 'retryable'
+                ? undefined
+                : () =>
+                    run(async () => {
+                      setRetryingGrading(true);
+                      try {
+                        await update({ action: 'retry_ai_grading', version: session.version });
+                        invalidateFirstConversationCache();
+                        invalidateStudentPceRoadmapCache();
+                        setSaveState('saved');
+                        reload();
+                        reloadRoadmap();
+                      } finally {
+                        setRetryingGrading(false);
+                      }
+                    })
             }
             isEnrolled={isEnrolled}
             activeTab={resultsTab}

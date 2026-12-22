@@ -1,3 +1,8 @@
+import {
+  personalizeModule,
+  personalizeRoadmap,
+  type Recommendation,
+} from '../domain/placement-evidence.policy';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { AiProviderRegistry } from '../../ai/infrastructure/ai-provider';
@@ -1309,6 +1314,7 @@ export class PceContentGeneratorService {
   }
 
   async generateStage1Roadmap(params: {
+    placement?: Recommendation | undefined;
     profile: LearnerGapProfile;
     envelopes: readonly DifficultyEnvelope[];
     answers?: ConversationAnswers | undefined;
@@ -1331,6 +1337,7 @@ export class PceContentGeneratorService {
       deepDiagnostic: params.deepDiagnostic,
       verifiedMaterials: params.verifiedMaterials,
     });
+    if (params.placement) personalizeRoadmap(fallbackRoadmap, params.placement);
     const fallbackSummary = buildCompactProfileSummary({
       profile: params.profile,
       answers: params.answers,
@@ -1611,6 +1618,7 @@ export class PceContentGeneratorService {
   }
 
   async generateStage2Module1(params: {
+    placement?: Recommendation | undefined;
     profile: LearnerGapProfile;
     envelope: DifficultyEnvelope;
     retrieval: RetrievalBundle;
@@ -1643,6 +1651,20 @@ export class PceContentGeneratorService {
       rubric,
     });
 
+    if (params.placement) {
+      const rec = params.placement;
+      personalizeModule(fallback.moduleDraft, rec);
+      fallback.generatedItems.unshift({
+        item_kind: rec.skill === 'speaking' ? 'speaking_drill' : 'reading_practice',
+        skill: rec.skill,
+        title: rec.title,
+        cefr_level: params.envelope.target_cefr,
+        instructions: rec.success_criterion,
+        prompt: rec.activity,
+        target_topics: [rec.task_id],
+        estimated_minutes: 8,
+      });
+    }
     const retrievedValidationItems = params.retrieval.retrieved.map((r) => ({
       id: r.entry.id,
       title: r.entry.title,
@@ -1653,6 +1675,8 @@ export class PceContentGeneratorService {
     }));
 
     const computeProvenance = (usedAiLive: boolean): PcePackageProvenance => {
+      if (params.placement)
+        return params.retrieval.retrieved.length ? 'hybrid' : 'deterministic_fallback';
       if (params.retrieval.retrieved.length > 0 && params.retrieval.missingTotal === 0) {
         return 'bank_only';
       }

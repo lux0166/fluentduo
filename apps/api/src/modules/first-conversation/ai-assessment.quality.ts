@@ -679,6 +679,29 @@ export function normalizeTaskLength(task: AiWritingTaskItem): AiWritingTaskItem 
   };
 }
 
+// One authoritative scenario. Localised guidance must not invent entities, dates or conditions.
+export function localizeWritingTask(item: AiWritingTaskItem): AiWritingTaskItem {
+  const task = normalizeTaskLength(item);
+  const first = task.id === 'task1';
+  return {
+    ...task,
+    title_vi: first ? 'Phản hồi tình huống' : 'Trình bày quan điểm',
+    scenario_context_vi: first
+      ? 'Đọc yêu cầu tiếng Anh và xác định người nhận trước khi viết.'
+      : 'Đọc đề tiếng Anh và xác định vấn đề cần thảo luận.',
+    instruction_vi:
+      'Viết bằng tiếng Anh, từ ' +
+      task.min_words +
+      ' đến ' +
+      task.max_words +
+      ' từ. ' +
+      (first
+        ? 'Trả lời đủ từng ý, dùng giọng điệu phù hợp với người nhận.'
+        : 'Nêu rõ quan điểm và dùng lý do hoặc ví dụ để giải thích.'),
+    rubric_focus: ['Đáp ứng yêu cầu', 'Mạch lạc', 'Từ vựng', 'Ngữ pháp'],
+  };
+}
+
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const thu = ['thứ hai', 'thứ ba', 'thứ tư', 'thứ năm', 'thứ sáu', 'thứ bảy', 'chủ nhật'];
 

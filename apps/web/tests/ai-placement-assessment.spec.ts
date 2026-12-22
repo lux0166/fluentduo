@@ -1324,3 +1324,147 @@ test('Legacy ai-placement-v1 (10-question) snapshot renders backward-compatibly 
   expect(await countHeavyFontNodes(page, 'ai-results-view')).toBe(0);
   await expectNoOverflowAtViewports(page, [1440, 390, 320]);
 });
+
+test('pilot links opened before a profile is complete return to onboarding', async ({ page }) => {
+  test.skip(process.env.PLACEMENT_TEST_BUILD !== 'true', 'Pilot build only');
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.slice(7);
+    if (path === '/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/student/first-conversation/assessment')
+      return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+    if (path === '/student/first-conversation')
+      return route.fulfill({
+        json: {
+          available: true,
+          step: 'goal',
+          answers: {},
+          version: 1,
+          assessment_enabled: true,
+          assessment_mode: 'ai_unique',
+        },
+      });
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto('/student/bat-dau/danh-gia');
+  await expect(page).toHaveURL(/\/student\/bat-dau$/);
+  await expect(page.getByRole('radio', { name: 'Công việc' })).toBeVisible();
+});
+
+test('bankStartAndResume, pendingWritingRefresh and backKeepsRoadmap for pilot attempts', async ({
+  page,
+}) => {
+  let started = false,
+    reads = 0;
+  let grading = 'not_applicable';
+  const actions: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      path = new URL(req.url()).pathname.slice(7);
+    if (path === '/auth/me') return route.fulfill({ json: studentUser });
+    if (path === '/auth/csrf') return route.fulfill({ json: { csrf_token: 'c'.repeat(64) } });
+    if (req.method() === 'PATCH') {
+      const action = req.postDataJSON().action;
+      actions.push(action);
+      if (action === 'start') started = true;
+      if (action === 'retry_ai_grading') grading = 'running';
+      return route.fulfill({ status: 204 });
+    }
+    if (path === '/student/first-conversation/assessment') {
+      reads++;
+      const submitted = grading !== 'not_applicable';
+      return route.fulfill({
+        json: {
+          mode: 'ai_unique',
+          onboarding_step: 'completed',
+          onboarding_version: 4,
+          blueprint: 'ai-placement-v2',
+          ai_assessment_available: true,
+          speaking_mode: 'unavailable',
+          listening: null,
+          deep_exam: null,
+          ...(started
+            ? { attempt_id: generationIdV2, exam_source: 'bank', grading_state: grading }
+            : {}),
+          ai_exam: started ? buildMockAiExamV2(false, {}) : null,
+          session: started
+            ? {
+                version: 3,
+                evidence_revision: submitted ? 1 : 0,
+                listening_answers: {},
+                listening_result: null,
+                responses: {},
+                flagged_questions: [],
+                diagnostic_result: null,
+                writing_draft: '',
+                writing_drafts: { task1: '', task2: '' },
+                ai_evaluation: submitted
+                  ? buildMockEvaluationV2(
+                      grading === 'scored' ? 'ai_live' : 'objective_only_fallback',
+                    )
+                  : null,
+                started_at: NOW,
+                submitted_at: submitted ? NOW : null,
+                consent: false,
+                consent_matches_mode: false,
+                speaking_status: 'not_started',
+                speaking_result: null,
+                can_upload: false,
+              }
+            : null,
+        },
+      });
+    }
+    if (path === '/student/first-conversation')
+      return route.fulfill({
+        json: { available: true, step: 'completed', offer_pending: false, answers: {}, version: 4 },
+      });
+    if (path === '/student/pce/roadmap')
+      return route.fulfill({ json: { framework: null, modules: [], packages: [], notice: null } });
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto('/student/bat-dau/danh-gia');
+  await page.getByRole('button', { name: /Bắt đầu làm bài/ }).click();
+  await expect(page.getByTestId('ai-assessment-workspace')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('ai-exam-code')).toContainText('#A1B2C3D4');
+  await expect(page.getByText('Đề từ ngân hàng câu hỏi')).toBeVisible();
+  expect(actions.filter((a) => a === 'start')).toHaveLength(1);
+  grading = 'pending';
+  await page.reload();
+  const retry = page.getByRole('button', { name: 'Thử chấm lại bài viết' });
+  await expect(page.getByText('Đã nhận bài viết, đang chờ chấm')).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoOverflowAtViewports(page, [390, 320]);
+  if (process.env.PLACEMENT_SCREENSHOTS) {
+    await page.getByText('Đã nhận bài viết, đang chờ chấm').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: process.env.PLACEMENT_SCREENSHOTS + '/writing-pending.png',
+      animations: 'disabled',
+    });
+  }
+  grading = 'retryable';
+  await expect(retry).toBeVisible({ timeout: 9000 });
+  // A queued retry can complete while the learner stays on the results page.
+  grading = 'scored';
+  await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100', {
+    timeout: 9000,
+  });
+  expect(actions).not.toContain('retry_ai_grading');
+  grading = 'retryable';
+  await page.reload();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  expect(actions.filter((a) => a === 'retry_ai_grading')).toHaveLength(1);
+  grading = 'scored';
+  await expect(page.getByTestId('ai-writing-score-badge')).toContainText('84/100', {
+    timeout: 9000,
+  });
+  const done = reads;
+  await page.waitForTimeout(3000);
+  expect(reads).toBe(done);
+  await page.getByRole('button', { name: 'Về đề xuất lộ trình' }).first().click();
+  await expect(page).toHaveURL(/\/student\/de-xuat/);
+  expect(actions).not.toContain('refresh_proposal');
+});
