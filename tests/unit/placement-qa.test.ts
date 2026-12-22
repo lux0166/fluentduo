@@ -100,3 +100,40 @@ test('the practice form cannot be promoted to the invited bank by reformatting i
   assert.ok(await readBank(bank, storage));
   assert.equal(await readBank({ ...bank, PLACEMENT_INVITED_ENABLED: true }, storage), null);
 });
+
+test('public placement reads a private pinned local copy without promoting QA or reading the reviewed prefix', async () => {
+  const body = Buffer.from(
+    JSON.stringify({ ...workplacePilotForm, theme_label: 'Second office form for schema testing' }),
+  );
+  const pin = createHash('sha256').update(body).digest('hex');
+  const config = {
+    NODE_ENV: 'production' as const,
+    PLACEMENT_PILOT_ENABLED: true,
+    PLACEMENT_PUBLIC_ENABLED: true,
+    PLACEMENT_BANK_SHA256: pin,
+  };
+  assert.equal(
+    (
+      await readBank(config, undefined, async (path) => {
+        assert.equal(path, 'placement-bank/' + pin + '.json');
+        return body;
+      })
+    )?.source,
+    'bank',
+  );
+  assert.equal(await readBank(config, undefined, async () => raw), null);
+  assert.equal(
+    await readBank(
+      { ...config, PLACEMENT_BANK_SHA256: createHash('sha256').update(raw).digest('hex') },
+      undefined,
+      async () => raw,
+    ),
+    null,
+  );
+  assert.equal(
+    await readBank(config, undefined, async () => {
+      throw Error('offline');
+    }),
+    null,
+  );
+});

@@ -1,4 +1,8 @@
-import { livePlacementEnabled, invitedPlacement } from '../../shared/config/placement-canary';
+import {
+  publicPlacement,
+  livePlacementEnabled,
+  invitedPlacement,
+} from '../../shared/config/placement-canary';
 import { admitsPlacement, isolatedPlacementQa } from './placement-start.policy';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfig } from '../../shared/config/app-config';
@@ -43,7 +47,7 @@ export class PlacementRecommendationService {
     actor: { id: string; roles: readonly string[] },
   ) {
     const env = this.config.env;
-    if (!invitedPlacement(env)) return false;
+    if (!invitedPlacement(env) && !publicPlacement(env)) return false;
     const row = (
       await sql.query<{ student_id: string; teacher_id: string }>(
         `SELECT e.student_id, COALESCE(l.substitute_teacher_id,a.teacher_id) teacher_id
@@ -57,8 +61,10 @@ export class PlacementRecommendationService {
     ).rows[0];
     return (
       !!row &&
-      env.PLACEMENT_STUDENT_IDS.includes(row.student_id) &&
-      env.PLACEMENT_TEACHER_IDS.includes(row.teacher_id) &&
+      row.student_id !== row.teacher_id &&
+      (publicPlacement(env) ||
+        (env.PLACEMENT_STUDENT_IDS.includes(row.student_id) &&
+          env.PLACEMENT_TEACHER_IDS.includes(row.teacher_id))) &&
       ((actor.id === row.student_id && actor.roles.includes('student')) ||
         (actor.id === row.teacher_id && actor.roles.includes('teacher')))
     );

@@ -1,4 +1,4 @@
-import { livePlacementEnabled } from '../../shared/config/placement-canary';
+import { publicPlacement, livePlacementEnabled } from '../../shared/config/placement-canary';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig } from '../../shared/config/app-config';
@@ -54,7 +54,7 @@ export const comparisonSchema = z.strictObject({
 const eligible = `FROM placement_submissions s JOIN placement_attempts p ON p.id=s.attempt_id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id AND a.student_id=p.student_id
  JOIN enrollments e ON e.student_id=p.student_id AND e.status='active'
- JOIN ai_consents c ON c.enrollment_id=e.id AND c.student_id=e.student_id AND c.allowed
+ JOIN ai_consents c ON c.enrollment_id=e.id AND c.student_id=e.student_id AND c.allowed AND c.updated_by=c.student_id
  JOIN users u ON u.id=e.student_id AND u.status='active'`;
 const unambiguous = `p.state='submitted' AND NOT EXISTS(SELECT 1 FROM enrollments other
   WHERE other.student_id=e.student_id AND other.status='active' AND other.id<>e.id)`;
@@ -80,7 +80,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
     env.AI_EXECUTION_MODE !== 'live' ||
     !env.PLACEMENT_RATERS_LIVE ||
     !env.PLACEMENT_WRITING_LIVE ||
-    !env.PLACEMENT_STUDENT_IDS.length
+    (!publicPlacement(env) && !env.PLACEMENT_STUDENT_IDS.length)
   )
     return;
   const [a, b] = models;
@@ -111,7 +111,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
  SELECT p.id,p.student_id,e.id AS enrollment,c.version,s.input_revision,
  s.form_snapshot AS form,s.responses,s.writing_drafts
  ${eligible}
- WHERE ${unambiguous} AND p.student_id=ANY($1::uuid[])
+ WHERE ${unambiguous} AND ($1::uuid[] IS NULL OR p.student_id=ANY($1))
  AND s.form_snapshot->>'version'='ai-placement-v2'
  AND NOT EXISTS(SELECT 1 FROM placement_writing_comparisons w WHERE w.attempt_id=p.id
  AND (w.tries>=2 OR w.started_at>now()-interval '2 minutes' OR w.result->>'gap' IS NOT NULL
@@ -135,11 +135,14 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
  FROM jsonb_array_elements(v.form->'questions') WITH ORDINALITY AS x(q,ord)
  WHERE q->>'section' IN ('reading_single','reading_double'))) AS payload
  FROM claim JOIN candidate v ON v.id=claim.attempt_id`,
-      [env.PLACEMENT_STUDENT_IDS],
+      [publicPlacement(env) ? null : env.PLACEMENT_STUDENT_IDS],
     )
   ).rows[0];
   if (!job) return;
-  const data = prepareSubmitted(job.payload, new Set(env.PLACEMENT_STUDENT_IDS));
+  const data = prepareSubmitted(
+    job.payload,
+    new Set(publicPlacement(env) ? [job.student] : env.PLACEMENT_STUDENT_IDS),
+  );
   const deadline = Date.now() + 98000;
   const signal = AbortSignal.timeout(98000);
   const send: Send = async (model, prompt) => {

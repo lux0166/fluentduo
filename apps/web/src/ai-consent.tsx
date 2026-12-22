@@ -210,10 +210,22 @@ function StudentEnrollmentConsentRow({ enrollment }: { enrollment: Enrollment })
             )}
           </div>
           <span className="text-xs text-muted-foreground">
-            Cho phép AI hỗ trợ tạo bài tự luyện và gợi ý giảng dạy (dữ liệu định danh cá nhân được
-            ẩn).
+            AI hỗ trợ tạo bài luyện tập và gợi ý giảng dạy. Khi bạn đồng ý, hệ thống sẽ lọc thông
+            tin liên hệ rồi gửi bài làm đến hai mô hình AI của NVIDIA để chấm độc lập. Bạn có thể
+            tắt quyền này bất cứ lúc nào.
           </span>
         </div>
+        {consent?.allowed && !consent.explicitly_set && (
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="ai-consent-confirm-btn"
+            disabled={!consent.can_update || action.busy}
+            onClick={() => toggleConsent(true, consent.version)}
+          >
+            Đồng ý chấm bài với AI
+          </Button>
+        )}
         {consent && (
           <Button
             type="button"

@@ -1,3 +1,4 @@
+import { publicPlacement, rosterAllows } from '../../shared/config/placement-canary';
 import { PlacementQaRelay } from './placement-qa-relay';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -145,7 +146,7 @@ export class PlacementRatersService {
         [id],
       )
     ).rows[0];
-    if (!p || !this.config.env.PLACEMENT_STUDENT_IDS.includes(p.student_id)) return null;
+    if (!p || !rosterAllows(this.config.env, p.student_id)) return null;
     if (
       (
         await sql.query(
@@ -230,7 +231,7 @@ export class PlacementRatersService {
     if (!enrollment || !fields.length) return null;
     const consent = await sql.query(
       `SELECT 1 FROM ai_consents c JOIN enrollments e ON c.enrollment_id=e.id
- WHERE e.id=$1 AND e.student_id=$2 AND c.student_id=e.student_id AND e.status='active' AND c.allowed
+ WHERE e.id=$1 AND e.student_id=$2 AND c.student_id=e.student_id AND e.status='active' AND c.allowed AND c.updated_by=c.student_id
  ${lock ? 'FOR SHARE OF c,e' : ''}`,
       [enrollment, p.student_id],
     );
@@ -450,9 +451,9 @@ export class PlacementRatersService {
       `SELECT j.attempt_id,j.kind FROM placement_jobs j
  JOIN placement_attempts p ON p.id=j.attempt_id
  WHERE j.kind IN ('rate_reading_before','rate_reading_after','rate_speaking_after')
- AND p.student_id=ANY($2::uuid[]) AND j.rater_slot=ANY($1::text[])
+ AND ($2::uuid[] IS NULL OR p.student_id=ANY($2)) AND j.rater_slot=ANY($1::text[])
  AND EXISTS(SELECT 1 FROM ai_consents c JOIN enrollments e ON c.enrollment_id=e.id
-    WHERE c.student_id=p.student_id AND e.student_id=p.student_id AND e.status='active' AND c.allowed
+    WHERE c.student_id=p.student_id AND e.student_id=p.student_id AND e.status='active' AND c.allowed AND c.updated_by=c.student_id
       AND ((j.kind='rate_reading_before' AND NOT EXISTS(
           SELECT 1 FROM enrollments other WHERE other.student_id=p.student_id AND other.status='active' AND other.id<>e.id))
         OR (j.kind<>'rate_reading_before' AND EXISTS(SELECT 1 FROM placement_observations o
@@ -469,7 +470,7 @@ export class PlacementRatersService {
  AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
  AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now()) OR (j.state='running' AND j.lease_until<=now()))
  GROUP BY j.attempt_id,j.kind ORDER BY min(j.run_after) LIMIT 8`,
-      [slots, this.config.env.PLACEMENT_STUDENT_IDS],
+      [slots, publicPlacement(this.config.env) ? null : this.config.env.PLACEMENT_STUDENT_IDS],
     );
     for (const job of jobs.rows)
       await this.run(

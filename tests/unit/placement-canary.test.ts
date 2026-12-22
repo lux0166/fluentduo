@@ -126,6 +126,36 @@ test('invited production rollout stays closed unless both rosters and a private 
   assert.ok(!(await service.invitedLesson(db, lesson, { id: teacher, roles: ['student'] })));
   row.teacher_id = randomUUID();
   assert.ok(!(await service.invitedLesson(db, lesson, { id: student, roles: ['student'] })));
+  const published = {
+    ...invited,
+    PLACEMENT_INVITED_ENABLED: 'false',
+    PLACEMENT_PUBLIC_ENABLED: 'true',
+    PLACEMENT_STUDENT_IDS: '',
+    PLACEMENT_TEACHER_IDS: '',
+    PLACEMENT_CHALLENGE_STUDENT_IDS: '',
+  };
+  const live = new AppConfig(published);
+  assert.ok(admitsPlacement(live.env, another));
+  assert.ok(workerEnabled(live) && writingChannel(live.env));
+  const publicService = new PlacementRecommendationService(live);
+  assert.ok(
+    await publicService.invitedLesson(db, lesson, { id: row.teacher_id, roles: ['teacher'] }),
+  );
+  assert.ok(await publicService.invitedLesson(db, lesson, { id: student, roles: ['student'] }));
+  assert.ok(!(await publicService.invitedLesson(db, lesson, { id: teacher, roles: ['teacher'] })));
+  assert.ok(!(await publicService.invitedLesson(db, lesson, { id: another, roles: ['student'] })));
+  for (const bad of [
+    { PLACEMENT_INVITED_ENABLED: 'true' },
+    { PLACEMENT_STUDENT_IDS: student },
+    { PLACEMENT_TEACHER_IDS: teacher },
+    { PLACEMENT_ISOLATED_QA: 'true' },
+    { PLACEMENT_BANK_SHA256: '' },
+    { PLACEMENT_CANARY_TEACHER_ID: teacher },
+    { DATABASE_URL: env.DATABASE_URL },
+    { PLACEMENT_WRITING_LIVE: 'false' },
+    { PLACEMENT_RATER_B_MODEL: 'other' },
+  ])
+    assert.throws(() => new AppConfig({ ...published, ...bad }));
   const off = new AppConfig({ ...invited, PLACEMENT_INVITED_ENABLED: 'false' });
   assert.ok(!admitsPlacement(off.env, student) && !workerEnabled(off) && !writingChannel(off.env));
   for (const invalid of [

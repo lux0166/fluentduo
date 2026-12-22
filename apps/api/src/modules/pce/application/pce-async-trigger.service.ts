@@ -196,8 +196,8 @@ export class PceAsyncTriggerService
   // Reconcile committed classroom decisions with drafts created before verification.
   // The decision remains discoverable across restarts. Never auto-publish or replace
   // a reviewed draft, a transferred course, or a teacher's subsequent revision.
-  async refreshVerifiedEnrollment(students: readonly string[]) {
-    if (this.shuttingDown || !students.length) return;
+  async refreshVerifiedEnrollment(students: readonly string[] | null) {
+    if (this.shuttingDown || students?.length === 0) return;
     const target = (
       await this.db.query<{
         enrollment: string;
@@ -218,7 +218,7 @@ export class PceAsyncTriggerService
       AND d.recommendation->>'scope'='reading_speaking' AND d.recommendation->>'lesson_id'=l.id::text
     LEFT JOIN curriculum_frameworks f ON f.enrollment_id=e.id AND f.student_id=e.student_id AND f.status<>'superseded'
     LEFT JOIN curriculum_modules m ON m.framework_id=f.id AND m.module_index=1
-    WHERE e.status='active' AND e.student_id=ANY($1::uuid[])
+    WHERE e.status='active' AND ($1::uuid[] IS NULL OR e.student_id=ANY($1))
       AND (r.request_kind='trial' OR NOT EXISTS (
         SELECT 1 FROM enrollment_requests t WHERE t.student_id=e.student_id AND t.request_kind='trial' AND t.status='approved'))
       AND (m.id IS NULL OR (m.status IN ('outlined','pending_review') AND m.version<=2

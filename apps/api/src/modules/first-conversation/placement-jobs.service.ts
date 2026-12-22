@@ -1,5 +1,9 @@
 import { PceAsyncTriggerService } from '../pce/application/pce-async-trigger.service';
-import { livePlacementEnabled } from '../../shared/config/placement-canary';
+import {
+  publicPlacement,
+  rosterAllows,
+  livePlacementEnabled,
+} from '../../shared/config/placement-canary';
 import { countEnglishWords } from './ai-assessment.policy';
 import { compareNext, currentComparison, primaryRubric } from './writing-comparison';
 import {
@@ -69,7 +73,7 @@ class DeadlineExceeded extends Error {}
 const writingConsent = `SELECT c.enrollment_id::text || ':' || c.version::text
  FROM ai_consents c JOIN enrollments e ON e.id=c.enrollment_id
  JOIN users u ON u.id=e.student_id
- WHERE e.student_id=p.student_id AND c.student_id=e.student_id AND c.allowed
+ WHERE e.student_id=p.student_id AND c.student_id=e.student_id AND c.allowed AND c.updated_by=c.student_id
  AND e.status='active' AND u.status='active' AND NOT EXISTS(
  SELECT 1 FROM enrollments other WHERE other.student_id=e.student_id AND other.status='active' AND other.id<>e.id)`;
 const retryDelay = `CASE tries WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes' ELSE interval '15 minutes' END`;
@@ -148,7 +152,9 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     await enqueuePlacement(
       this.db,
       attemptId,
-      this.config.env.NODE_ENV === 'production' ? this.config.env.PLACEMENT_STUDENT_IDS : undefined,
+      this.config.env.NODE_ENV === 'production' && !publicPlacement(this.config.env)
+        ? this.config.env.PLACEMENT_STUDENT_IDS
+        : undefined,
     );
     if (this.relay && attemptId)
       await this.db.query(
@@ -219,9 +225,11 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
       this.enabled() &&
       env.PLACEMENT_EVIDENCE_ENABLED &&
       env.PLACEMENT_PILOT_ENABLED &&
-      env.PLACEMENT_STUDENT_IDS.length
+      (publicPlacement(env) || env.PLACEMENT_STUDENT_IDS.length)
     )
-      await this.curriculum?.refreshVerifiedEnrollment(env.PLACEMENT_STUDENT_IDS);
+      await this.curriculum?.refreshVerifiedEnrollment(
+        publicPlacement(env) ? null : env.PLACEMENT_STUDENT_IDS,
+      );
     if (this.enabled() && !livePlacementEnabled(env)) await compareNext(this.db, env);
   }
 
@@ -276,7 +284,14 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
  FROM claimed j JOIN placement_attempts p ON p.id=j.attempt_id
  JOIN placement_submissions s ON s.attempt_id=p.id
  JOIN first_conversation_assessments a ON a.active_attempt_id=p.id`,
-        [kind, attemptId ?? null, live, env.PLACEMENT_STUDENT_IDS, scoped, !!this.relay],
+        [
+          kind,
+          attemptId ?? null,
+          live,
+          env.PLACEMENT_STUDENT_IDS,
+          scoped && !publicPlacement(env),
+          !!this.relay,
+        ],
       )
     ).rows[0];
     if (!row) return null;
@@ -325,8 +340,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
           }),
         );
       } else if (job.consent && this.relay) {
-        if (!this.enabled() || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id))
-          return false;
+        if (!this.enabled() || !rosterAllows(this.config.env, job.student_id)) return false;
         // Pin the exact consent and immutable submission across both leases and retries.
         const fingerprint = snapshotHash({
           consent: job.consent,
@@ -367,7 +381,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
           });
       } else if (job.consent) {
         const channel = writingChannel(this.config.env);
-        if (!channel || !this.config.env.PLACEMENT_STUDENT_IDS.includes(job.student_id)) {
+        if (!channel || !rosterAllows(this.config.env, job.student_id)) {
           await this.fail(this.db, job, 'PROVIDER_UNAVAILABLE');
         } else {
           const dual =
@@ -431,10 +445,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
   // finishes on this row also makes the second rater see the first committed rating.
   private async current(tx: Transaction, job: LeasedJob) {
     const env = this.config.env;
-    if (
-      (this.relay || env.AI_EXECUTION_MODE === 'live') &&
-      !env.PLACEMENT_STUDENT_IDS.includes(job.student_id)
-    )
+    if ((this.relay || env.AI_EXECUTION_MODE === 'live') && !rosterAllows(env, job.student_id))
       return null;
     const row = (
       await tx.query<{ ai_evaluation: AiEvaluationResult }>(
@@ -495,7 +506,7 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
         if (
           (!env.AI_ENABLED && !this.relay) ||
           (job.consent
-            ? !writer || !env.PLACEMENT_STUDENT_IDS.includes(job.student_id)
+            ? !writer || !rosterAllows(env, job.student_id)
             : env.AI_EXECUTION_MODE !== 'fixture')
         ) {
           await this.fail(tx, job, 'PROVIDER_UNAVAILABLE');

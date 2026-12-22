@@ -57,6 +57,7 @@ export function invitedPlacement(e: AppConfig['env']): boolean {
   return (
     e.NODE_ENV === 'production' &&
     !!e.PLACEMENT_INVITED_ENABLED &&
+    !e.PLACEMENT_PUBLIC_ENABLED &&
     !e.PLACEMENT_CANARY_TEACHER_ID &&
     !e.PLACEMENT_ISOLATED_QA &&
     e.PORT === 3000 &&
@@ -81,6 +82,38 @@ export function invitedPlacement(e: AppConfig['env']): boolean {
   );
 }
 
+// A public release is explicit, never inferred from an empty invitation list.
+// Existing authentication, assignment and per-enrollment consent checks still apply.
+export function publicPlacement(e: AppConfig['env']): boolean {
+  return (
+    !!e.PLACEMENT_PUBLIC_ENABLED &&
+    e.NODE_ENV === 'production' &&
+    !e.PLACEMENT_INVITED_ENABLED &&
+    !e.PLACEMENT_CANARY_TEACHER_ID &&
+    !e.PLACEMENT_ISOLATED_QA &&
+    e.PLACEMENT_STUDENT_IDS.length === 0 &&
+    e.PLACEMENT_TEACHER_IDS.length === 0 &&
+    e.PLACEMENT_CHALLENGE_STUDENT_IDS.length === 0 &&
+    e.APP_HOST === '127.0.0.1' &&
+    e.PORT === 3000 &&
+    e.APP_ORIGIN === 'https://www.fluentduo.tech' &&
+    new URL(e.DATABASE_URL).pathname === '/fluentduo' &&
+    e.PLACEMENT_PILOT_ENABLED &&
+    e.PLACEMENT_EVIDENCE_ENABLED &&
+    e.PLACEMENT_WORKER_ENABLED &&
+    e.FIRST_CONVERSATION_ENABLED &&
+    e.FIRST_CONVERSATION_ASSESSMENT_ENABLED &&
+    e.R2_STORAGE_MODE === 'r2' &&
+    !!e.PLACEMENT_BANK_SHA256 &&
+    !!e.AI_API_KEY &&
+    e.PLACEMENT_WRITING_MODEL === e.PLACEMENT_RATER_A_MODEL &&
+    liveRaters(e)
+  );
+}
+export function rosterAllows(e: AppConfig['env'], student: string) {
+  return publicPlacement(e) || e.PLACEMENT_STUDENT_IDS.includes(student);
+}
+
 export function livePlacementEnabled(e: AppConfig['env']) {
-  return livePlacementCanary(e) || invitedPlacement(e);
+  return livePlacementCanary(e) || invitedPlacement(e) || publicPlacement(e);
 }

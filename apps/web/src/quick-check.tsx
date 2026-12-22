@@ -1221,7 +1221,7 @@ export function QuickCheckPage({
 
         {view.attempt_id && view.exam_source === 'bank' && phase === 'ai_active' && (
           <p className="m-0 text-sm font-medium text-[color:var(--aw-muted)]">
-            Đề từ ngân hàng câu hỏi
+            Đề từ ngân hàng câu hỏi · Bản thử nghiệm, chưa được giáo viên duyệt.
           </p>
         )}
         <div className={phase === 'ai_active' ? 'sr-only' : 'aw-page-header'}>

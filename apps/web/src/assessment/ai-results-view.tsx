@@ -395,7 +395,10 @@ export function AiResultsView({
                       ? 'Bài viết đã lưu, chưa chấm được'
                       : 'Đã nhận bài viết, đang chờ chấm'}
                   </strong>
-                  <span>Bạn có thể xem lộ trình ngay và quay lại xem điểm sau.</span>
+                  <span>
+                    Bạn có thể xem lộ trình ngay. Sau khi ghi danh, bạn có thể đồng ý chấm bài trong
+                    mục Quyền riêng tư AI.
+                  </span>
                 </div>
                 {view.grading_state === 'retryable' && onRetryGrading && (
                   <button
