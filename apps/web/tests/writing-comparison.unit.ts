@@ -152,8 +152,7 @@ test('render RAG QA comparison view with quotes, guidance, rationale, and needs-
 
   const html = renderToStaticMarkup(createElement(AssessmentRagContent, { view }));
   assert.match(html, /assessment-rag-qa-panel/);
-  assert.match(html, /Hồ sơ đối chiếu căn cứ chấm/);
-  assert.match(html, /Độ phủ căn cứ/);
+  assert.match(html, /Đối chiếu căn cứ/);
   assert.match(html, /rag-matrix-cell-task1-task_achievement/);
   assert.match(html, /Câu trong bài/);
   assert.match(html, /Hướng dẫn chấm/);

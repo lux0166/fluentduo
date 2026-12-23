@@ -33,46 +33,46 @@ const CRITERIA_ORDER: readonly CriterionKey[] = [
   'grammar_accuracy',
 ];
 
-const CRITERION_META: Record<CriterionKey, { label: string; code: string; domain: string }> = {
-  task_achievement: { label: 'Đáp ứng yêu cầu', code: 'TA', domain: 'Nội dung & nhiệm vụ' },
-  coherence: { label: 'Mạch lạc & liên kết', code: 'CC', domain: 'Cấu trúc lập luận' },
-  lexical_resource: { label: 'Từ vựng', code: 'LR', domain: 'Chính xác ngữ nghĩa' },
-  grammar_accuracy: { label: 'Ngữ pháp', code: 'GRA', domain: 'Cấu trúc & chính xác' },
+const CRITERION_META: Record<CriterionKey, { label: string; code: string }> = {
+  task_achievement: { label: 'Đáp ứng yêu cầu', code: 'TA' },
+  coherence: { label: 'Mạch lạc', code: 'CC' },
+  lexical_resource: { label: 'Từ vựng', code: 'LR' },
+  grammar_accuracy: { label: 'Ngữ pháp', code: 'GRA' },
 };
 
-const TASK_META: Record<TaskId, { short: string; label: string }> = {
-  task1: { short: 'Bài 1', label: 'Bài 1 · Phản hồi email' },
-  task2: { short: 'Bài 2', label: 'Bài 2 · Đề xuất lịch' },
+const TASK_META: Record<TaskId, { short: string }> = {
+  task1: { short: 'Bài 1' },
+  task2: { short: 'Bài 2' },
 };
 
 const ERROR_TAG_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: 'missing_time', label: 'Thiếu giờ họp (missing_time)' },
-  { value: 'missing_day', label: 'Thiếu ngày họp (missing_day)' },
-  { value: 'missing_reason', label: 'Thiếu lý do đề xuất (missing_reason)' },
-  { value: 'missing_next_step', label: 'Thiếu bước tiếp theo (missing_next_step)' },
-  { value: 'paraphrase_missed', label: 'Bỏ sót cách diễn đạt tương đương' },
-  { value: 'over_penalized_grammar', label: 'Trừ nhầm sang tiêu chí Ngữ pháp' },
-  { value: 'other', label: 'Ghi chú hiệu chỉnh khác' },
+  { value: 'missing_time', label: 'Thiếu giờ họp' },
+  { value: 'missing_day', label: 'Thiếu ngày họp' },
+  { value: 'missing_reason', label: 'Thiếu lý do' },
+  { value: 'missing_next_step', label: 'Thiếu bước tiếp theo' },
+  { value: 'paraphrase_missed', label: 'Bỏ sót diễn đạt tương đương' },
+  { value: 'over_penalized_grammar', label: 'Trừ nhầm Ngữ pháp' },
+  { value: 'other', label: 'Khác' },
 ];
 
 const STATUS_META: Record<
   AssessmentRagView['status'],
   { label: string; variant: 'success' | 'warning' | 'info' | 'outline' | 'destructive' }
 > = {
-  none: { label: 'Chưa có lượt chấm thử', variant: 'outline' },
-  queued: { label: 'Đang chờ xử lý', variant: 'info' },
-  running: { label: 'Đang phân tích', variant: 'info' },
-  complete: { label: 'Hoàn tất đối chiếu', variant: 'success' },
-  partial: { label: 'Thiếu một phần dữ liệu', variant: 'warning' },
+  none: { label: 'Chưa chấm', variant: 'outline' },
+  queued: { label: 'Chờ xử lý', variant: 'info' },
+  running: { label: 'Đang chấm', variant: 'info' },
+  complete: { label: 'Hoàn tất', variant: 'success' },
+  partial: { label: 'Thiếu dữ liệu', variant: 'warning' },
   stale: { label: 'Đã cũ hoặc thu hồi căn cứ', variant: 'warning' },
   cancelled: { label: 'Đã hủy', variant: 'outline' },
-  failed: { label: 'Không thể hoàn tất', variant: 'destructive' },
+  failed: { label: 'Lỗi xử lý', variant: 'destructive' },
 };
 
 const ARM_LABELS: Record<NonNullable<AssessmentRagView['arm']>, string> = {
-  M3: 'Chuẩn gốc (không truy xuất)',
-  M4a: 'Quy tắc chuẩn hóa',
-  M4b: 'Quy tắc + Ví dụ đã duyệt',
+  M3: 'Chuẩn gốc',
+  M4a: 'Quy tắc',
+  M4b: 'Quy tắc + Ví dụ',
 };
 
 function formatRaterLabel(model: string, slot: 'A' | 'B'): string {
@@ -244,11 +244,11 @@ function GuidanceList({ guidance }: { guidance: readonly GuidanceCitation[] }) {
       {guidance.map((g) => (
         <div
           key={g.chunk_id}
-          className="flex flex-col gap-1.5 rounded-lg border border-border bg-background px-3 py-2.5 text-xs"
+          className="flex flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2 text-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <Badge variant={g.kind === 'rule' ? 'info' : 'secondary'}>
-              {g.kind === 'rule' ? 'Quy tắc chấm' : 'Ví dụ chuẩn hóa'}
+              {g.kind === 'rule' ? 'Quy tắc' : 'Ví dụ'}
             </Badge>
             <code className="rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
               [{g.source_key} v{g.version}]
@@ -275,7 +275,7 @@ function QuoteBlock({
           <blockquote
             key={idx}
             lang="en"
-            className="m-0 rounded-r-lg border-l-2 border-primary/70 bg-muted/35 px-3 py-2.5 text-xs italic leading-relaxed text-foreground"
+            className="m-0 rounded-r-lg border-l-2 border-primary/70 bg-muted/35 px-3 py-2 text-xs italic leading-relaxed text-foreground"
           >
             “{q}”
           </blockquote>
@@ -284,9 +284,9 @@ function QuoteBlock({
     );
   }
   return (
-    <p className="m-0 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+    <p className="m-0 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
       {evidenceKind === 'missing_requirement'
-        ? 'Đã rà toàn văn: chưa phát hiện câu nào đáp ứng đầy đủ yêu cầu đề bài.'
+        ? 'Không thấy câu đáp ứng yêu cầu trong toàn bài.'
         : 'Chưa có câu trích hợp lệ.'}
     </p>
   );
@@ -342,33 +342,25 @@ export function AssessmentRagContent({
   return (
     <section
       className="flex min-w-0 scroll-mt-20 flex-col overflow-hidden rounded-xl border border-border border-t-2 border-t-primary/80 bg-card shadow-sm"
-      aria-label="Hồ sơ đối chiếu căn cứ chấm thử nghiệm QA"
+      aria-label="Đối chiếu căn cứ chấm QA"
       data-testid="assessment-rag-qa-panel"
     >
-      {/* Academic Dossier Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3.5">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-            Phân tích đối chiếu · Đánh giá căn cứ học thuật
-          </span>
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <IconScale size={16} className="shrink-0 text-primary" aria-hidden="true" />
             <h4 className="m-0 text-sm font-semibold tracking-tight text-foreground">
-              Hồ sơ đối chiếu căn cứ chấm
+              Đối chiếu căn cứ
             </h4>
             <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
           </div>
-          <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-            <span>
-              Giao thức nguồn:{' '}
-              <strong className="font-medium text-foreground">
-                {view.arm ? ARM_LABELS[view.arm] : 'Thử nghiệm nội bộ'}
-              </strong>
-            </span>
+          <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <span>{view.arm ? ARM_LABELS[view.arm] : 'QA'}</span>
             {view.manifest_hash ? (
               <span
-                className="font-mono text-[11px] text-muted-foreground tabular-nums"
-                title={`Mã bản chụp nguồn: ${view.manifest_hash}`}
+                className="font-mono text-[11px] tabular-nums"
+                title={`Snapshot: ${view.manifest_hash}`}
               >
                 · #{view.manifest_hash.slice(0, 8)}
               </span>
@@ -384,17 +376,17 @@ export function AssessmentRagContent({
             data-testid="assessment-rag-open-inspector"
             onClick={() => onOpenInspector(focused.taskId, focused.criterion)}
           >
-            Mở phân tích chi tiết
+            Chi tiết
             <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
           </Button>
         )}
       </div>
 
-      {/* Quantitative Psychometric Calibration Strip */}
+      {/* Quantitative Summary Strip */}
       {totalCells > 0 && (
         <div className="grid grid-cols-2 divide-y divide-border border-b border-border bg-background/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="flex flex-col gap-1 px-3.5 py-2.5">
-            <span className="text-[11px] font-medium text-muted-foreground">Độ phủ căn cứ</span>
+          <div className="flex flex-col gap-1 px-3.5 py-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Căn cứ</span>
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-sm font-semibold text-foreground tabular-nums">
                 {groundedCells}/{totalCells}
@@ -413,18 +405,20 @@ export function AssessmentRagContent({
             </div>
           </div>
 
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5">
-            <span className="text-[11px] font-medium text-muted-foreground">Độ đồng thuận |Δ|</span>
+          <div className="flex flex-col gap-0.5 px-3.5 py-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Lệch |Δ|</span>
             <span className="text-sm font-semibold text-foreground tabular-nums">
-              {maxGap !== null ? `Tối đa ${maxGap} đ` : '—'}
+              {maxGap !== null ? `Tối đa ${maxGap}` : '—'}
             </span>
-            <span className="text-[11px] text-muted-foreground tabular-nums">
-              {meanGap !== null ? `Trung bình Δ ${meanGap} đ` : 'Đơn mô hình'}
-            </span>
+            {meanGap !== null && (
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                TB {meanGap}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5">
-            <span className="text-[11px] font-medium text-muted-foreground">Cần thẩm định</span>
+          <div className="flex flex-col gap-0.5 px-3.5 py-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Cần xem lại</span>
             <span
               className={
                 reviewCount > 0
@@ -434,41 +428,33 @@ export function AssessmentRagContent({
             >
               {reviewCount} tiêu chí
             </span>
-            <span className="text-[11px] text-muted-foreground">
-              {reviewCount > 0 ? 'Ưu tiên rà soát căn cứ' : 'Đạt ngưỡng nhất quán'}
-            </span>
           </div>
 
-          <div className="flex flex-col gap-0.5 px-3.5 py-2.5">
-            <span className="text-[11px] font-medium text-muted-foreground">Cặp mô hình</span>
+          <div className="flex flex-col gap-0.5 px-3.5 py-2">
+            <span className="text-[11px] font-medium text-muted-foreground">Mô hình</span>
             <span className="truncate text-sm font-semibold text-foreground">
               {slotBLabel ? `${slotALabel} · ${slotBLabel}` : slotALabel}
             </span>
-            <span className="text-[11px] text-muted-foreground">2 mô hình độc lập</span>
           </div>
         </div>
       )}
 
-      {/* Booktabs-inspired 4x2 Calibration Matrix */}
+      {/* Compact 4x2 Calibration Matrix */}
       {totalCells > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs tabular-nums">
-            <caption className="sr-only">
-              Ma trận điểm đối chiếu theo tiêu chí và bài viết giữa hai bộ đánh giá
-            </caption>
+            <caption className="sr-only">Ma trận điểm đối chiếu theo tiêu chí và bài viết</caption>
             <thead>
               <tr className="border-b border-border bg-muted/15 text-[11px] text-muted-foreground">
-                <th scope="col" className="px-4 py-2.5 font-semibold text-foreground">
-                  Tiêu chí Rubric
+                <th scope="col" className="px-4 py-2 font-semibold text-foreground">
+                  Tiêu chí
                 </th>
                 {visibleTasks.map((tId) => (
-                  <th key={tId} scope="col" className="px-3 py-2.5 font-semibold text-foreground">
-                    <div className="flex flex-col gap-0.5">
-                      <span>{TASK_META[tId].label}</span>
-                      <span className="text-[10px] font-normal text-muted-foreground">
-                        {slotBLabel ? `${slotALabel} / ${slotBLabel}` : slotALabel}
-                      </span>
-                    </div>
+                  <th key={tId} scope="col" className="px-3 py-2 font-semibold text-foreground">
+                    <span>{TASK_META[tId].short}</span>
+                    <span className="ml-1.5 font-normal text-muted-foreground">
+                      ({slotBLabel ? `${slotALabel} / ${slotBLabel}` : slotALabel})
+                    </span>
                   </th>
                 ))}
               </tr>
@@ -480,20 +466,12 @@ export function AssessmentRagContent({
                 const meta = CRITERION_META[criterion];
                 return (
                   <tr key={criterion} className="transition-colors hover:bg-muted/15">
-                    <th
-                      scope="row"
-                      className="px-4 py-2.5 align-middle font-medium text-foreground"
-                    >
-                      <div className="flex items-center gap-2.5">
+                    <th scope="row" className="px-4 py-2 align-middle font-medium text-foreground">
+                      <div className="flex items-center gap-2">
                         <span className="inline-flex min-w-9 justify-center rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
                           {meta.code}
                         </span>
-                        <div className="flex flex-col">
-                          <span className="text-xs font-medium text-foreground">{meta.label}</span>
-                          <span className="text-[11px] font-normal text-muted-foreground">
-                            {meta.domain}
-                          </span>
-                        </div>
+                        <span className="text-xs font-medium text-foreground">{meta.label}</span>
                       </div>
                     </th>
                     {visibleTasks.map((tId) => {
@@ -524,7 +502,7 @@ export function AssessmentRagContent({
                               onSelectPair?.(tId, criterion);
                               onOpenInspector?.(tId, criterion);
                             }}
-                            className={`flex min-h-11 w-full cursor-pointer flex-col items-stretch justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={`flex min-h-11 w-full cursor-pointer flex-col items-stretch justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               isActive
                                 ? 'border-primary/70 bg-primary/5 shadow-xs'
                                 : cell.needsReview
@@ -590,10 +568,10 @@ export function AssessmentRagContent({
         </div>
       )}
 
-      {/* Focused Single-Criterion Academic Digest */}
+      {/* Focused Single-Criterion Preview */}
       {focused && (
         <div
-          className="flex flex-col gap-3 border-t border-border bg-muted/15 px-4 py-3.5"
+          className="flex flex-col gap-2.5 border-t border-border bg-muted/15 px-4 py-3"
           data-testid="assessment-rag-spotlight"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -602,8 +580,7 @@ export function AssessmentRagContent({
                 {CRITERION_META[focused.criterion].code}
               </span>
               <span className="text-xs font-semibold text-foreground">
-                Tiêu điểm đối chiếu: {TASK_META[focused.taskId].short} ·{' '}
-                {CRITERION_META[focused.criterion].label}
+                {TASK_META[focused.taskId].short} · {CRITERION_META[focused.criterion].label}
               </span>
               {focused.needsReview && <Badge variant="warning">Cần xem lại</Badge>}
             </div>
@@ -630,7 +607,7 @@ export function AssessmentRagContent({
             )}
           </div>
 
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-2.5 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <IconFileText size={14} className="text-muted-foreground" aria-hidden="true" />
@@ -647,9 +624,9 @@ export function AssessmentRagContent({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-card px-3 py-2.5 text-xs">
+          <div className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-card px-3 py-2 text-xs">
             <span className="text-xs font-semibold text-foreground">Lý do</span>
-            <div className="grid gap-2.5 sm:grid-cols-2 sm:divide-x sm:divide-border/70">
+            <div className="grid gap-2 sm:grid-cols-2 sm:divide-x sm:divide-border/70">
               {focused.slotA && (
                 <p className="m-0 leading-relaxed text-muted-foreground">
                   <strong className="text-foreground">{focused.slotA.label}: </strong>
@@ -664,11 +641,6 @@ export function AssessmentRagContent({
               )}
             </div>
           </div>
-
-          <p className="m-0 text-[11px] text-muted-foreground">
-            Chọn bất kỳ ô tiêu chí nào trên ma trận để mở bảng phân tích chuyên sâu và ghi nhận xét
-            hiệu chỉnh QA.
-          </p>
         </div>
       )}
 
@@ -702,9 +674,9 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
     return (
       <section
         className="flex flex-col gap-2 border-t border-border pt-4"
-        aria-label="Hồ sơ đối chiếu căn cứ chấm"
+        aria-label="Đối chiếu căn cứ chấm QA"
       >
-        <p className="m-0 text-xs text-muted-foreground">Đang tải hồ sơ đối chiếu căn cứ…</p>
+        <p className="m-0 text-xs text-muted-foreground">Đang tải đối chiếu căn cứ…</p>
       </section>
     );
   }
@@ -771,9 +743,7 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
         );
         setRevisionByPair((prev) => ({ ...prev, [currentPairKey]: res.revision }));
         setRationale('');
-        setSavedNotice(
-          `Đã lưu nhận xét thử nghiệm (bản ${res.revision}). Không ảnh hưởng điểm chính.`,
-        );
+        setSavedNotice(`Đã lưu nhận xét thử nghiệm (bản ${res.revision}) · không đổi điểm chính.`);
         reload();
       },
       (caught) => errorMessage(caught),
@@ -792,9 +762,9 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent
           side="right"
-          closeLabel="Đóng hồ sơ đối chiếu căn cứ"
+          closeLabel="Đóng đối chiếu căn cứ"
           workspaceShell="teacher"
-          className="w-[min(94vw,600px)]"
+          className="w-[min(94vw,560px)]"
           data-testid="assessment-rag-inspector-sheet"
         >
           <SheetHeader>
@@ -807,15 +777,12 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
               </SheetTitle>
               {activeCell?.needsReview && <Badge variant="warning">Cần xem lại</Badge>}
             </div>
-            <SheetDescription>
-              Đối chiếu độc lập câu trích nguyên văn, hướng dẫn chấm và lý do giữa hai mô hình (nhật
-              ký QA nội bộ).
-            </SheetDescription>
+            <SheetDescription>QA nội bộ · không đổi điểm chính.</SheetDescription>
           </SheetHeader>
 
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-            {/* Academic Criterion Switcher inside Inspector */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
+            {/* Compact Criterion Switcher */}
+            <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-2">
               <div className="flex items-center gap-1.5">
                 {(['task1', 'task2'] as const).map((tId) => (
                   <button
@@ -828,7 +795,7 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                         : 'bg-background text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {TASK_META[tId].label}
+                    {TASK_META[tId].short}
                   </button>
                 ))}
               </div>
@@ -863,13 +830,13 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
 
             {activeCell && (
               <>
-                {/* 2-Column Independent Rater Scorecards */}
+                {/* 2-Column Model Scores */}
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                    <span>Điểm hiệu chuẩn độc lập</span>
+                  <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+                    <span>Điểm 2 mô hình</span>
                     {activeCell.gap !== null && (
-                      <span className="font-mono text-foreground">
-                        Chênh lệch |Δ| = {activeCell.gap} điểm
+                      <span className="font-mono text-muted-foreground">
+                        |Δ| = {activeCell.gap}
                       </span>
                     )}
                   </div>
@@ -878,7 +845,7 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                       entry ? (
                         <div
                           key={idx}
-                          className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3"
+                          className="flex flex-col gap-1.5 rounded-lg border border-border bg-background p-3"
                           title={entry.model}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -889,8 +856,8 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                               {entry.rating.evidence_kind === 'missing_requirement'
                                 ? 'Thiếu yêu cầu'
                                 : entry.rating.evidence_kind === 'abstain'
-                                  ? 'Tạm dừng chấm'
-                                  : 'Có câu trích'}
+                                  ? 'Tạm dừng'
+                                  : 'Có trích dẫn'}
                             </span>
                           </div>
                           <span className="text-xl font-semibold text-foreground tabular-nums">
@@ -936,14 +903,14 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                 </div>
 
                 {/* Model Rationales */}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   <h5 className="m-0 text-xs font-semibold text-foreground">Lý do</h5>
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-1.5">
                     {[activeCell.slotA, activeCell.slotB].map((entry, idx) =>
                       entry ? (
                         <div
                           key={idx}
-                          className="rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-xs leading-relaxed"
+                          className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs leading-relaxed"
                         >
                           <strong className="text-foreground">{entry.label}: </strong>
                           <span className="text-muted-foreground">{entry.rating.reason}</span>
@@ -962,20 +929,14 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                 className="flex flex-col gap-3 border-t border-border pt-4"
                 data-testid="assessment-rag-feedback-form"
               >
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-xs font-semibold text-foreground">
-                    Ghi nhận xét hiệu chỉnh cho {TASK_META[activeTask].short} ·{' '}
-                    {CRITERION_META[activeCriterion].label}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Lưu vào nhật ký đối chiếu QA — tách biệt hoàn toàn với nút xác nhận lộ trình và
-                    điểm chính của học viên.
-                  </span>
-                </div>
+                <span className="text-xs font-semibold text-foreground">
+                  Nhận xét QA · {TASK_META[activeTask].short} ·{' '}
+                  {CRITERION_META[activeCriterion].code}
+                </span>
 
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
-                    <span>Điểm giáo viên (0–100)</span>
+                    <span>Điểm (0–100)</span>
                     <input
                       type="number"
                       min={0}
@@ -986,7 +947,7 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
-                    <span>Nhóm lỗi nhận diện</span>
+                    <span>Nhóm lỗi</span>
                     <select
                       className="min-h-11 rounded-md border border-input bg-background px-2.5 text-xs"
                       value={errorTag}
@@ -1002,13 +963,13 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                 </div>
 
                 <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
-                  <span>Lý do điều chỉnh</span>
+                  <span>Ghi chú</span>
                   <textarea
                     rows={3}
                     className="rounded-md border border-input bg-background p-2.5 text-sm leading-relaxed"
                     value={rationale}
                     onChange={(e) => setRationale(e.target.value)}
-                    placeholder="Nêu ngắn gọn bằng chứng trong bài hoặc yêu cầu còn thiếu..."
+                    placeholder="Ghi ngắn gọn căn cứ hoặc yêu cầu thiếu..."
                   />
                 </label>
 

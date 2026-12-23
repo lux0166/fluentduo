@@ -714,7 +714,7 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   await page.reload();
   const ragBox = page.getByTestId('assessment-rag-qa-panel');
   await expect(ragBox).toBeVisible();
-  await expect(ragBox).toContainText('Hồ sơ đối chiếu căn cứ chấm');
+  await expect(ragBox).toContainText('Đối chiếu căn cứ');
   await expect(ragBox).toContainText('Câu trong bài');
   await expect(ragBox).toContainText('Hướng dẫn chấm');
   await expect(ragBox).toContainText('[S1 v1]');
