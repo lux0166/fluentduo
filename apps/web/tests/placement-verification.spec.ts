@@ -417,3 +417,320 @@ test('new reviews appear without losing an unsaved decision', async ({ page }) =
   await expect(box.getByLabel('Lý do quyết định')).toHaveValue('Kiểm tra lại giờ họp.');
   expect(state.posts).toHaveLength(0);
 });
+
+test('QA RAG preview panel stays hidden when flag is off, displays citations/feedback when enabled, and hides revoked citations', async ({
+  page,
+}) => {
+  let ragPreviewEnabled = false;
+  let ragRevoked = false;
+  let ragRequests = 0;
+  let feedbackPosts = 0;
+
+  const created_at = new Date().toISOString();
+  const starts_at = new Date(Date.now() - 5 * 60000).toISOString();
+  const ends_at = new Date(Date.now() + 55 * 60000).toISOString();
+  const compKey = 'a'.repeat(64);
+
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.slice(7);
+    const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+
+    if (path === '/auth/me')
+      return reply({
+        id: teacher,
+        display_name: 'Nguyễn Lan',
+        email: 'placement@example.invalid',
+        roles: ['teacher'],
+        permissions: [],
+        admin_roles: [],
+        must_change_password: false,
+      });
+    if (path === '/auth/csrf') return reply({ csrf_token: 'c'.repeat(64) });
+    if (path === '/enrollments')
+      return reply({
+        items: [
+          {
+            id: enrollment,
+            student_id: student,
+            mentor_id: teacher,
+            course_id: id(6),
+            course_title_snapshot: 'Giao tiếp công sở',
+            package_units_snapshot: 12,
+            onboarding_policy_snapshot: 'flexible',
+            onboarding_status: 'not_applicable',
+            status: 'active',
+            version: 1,
+            created_at,
+          },
+        ],
+        next_cursor: null,
+      });
+    if (path === '/enrollments/' + enrollment)
+      return reply({
+        id: enrollment,
+        student_id: student,
+        mentor_id: teacher,
+        course_id: id(6),
+        course_title_snapshot: 'Giao tiếp công sở',
+        package_units_snapshot: 12,
+        onboarding_policy_snapshot: 'flexible',
+        onboarding_status: 'not_applicable',
+        status: 'active',
+        version: 1,
+        created_at,
+      });
+    if (path === '/students/' + student) return reply({ id: student, display_name: 'Minh Anh' });
+    if (path === '/lessons/' + lesson)
+      return reply({
+        id: lesson,
+        enrollment_id: enrollment,
+        student_id: student,
+        teacher_id: teacher,
+        availability_id: id(7),
+        starts_at,
+        ends_at,
+        duration_minutes: 60,
+        status: 'scheduled',
+        lesson_kind: 'regular',
+        meeting_url: null,
+        version: 1,
+        created_at,
+        reschedule_count: 0,
+        teacher_display_name: 'Nguyễn Lan',
+        student_display_name: 'Minh Anh',
+        course_title_snapshot: 'Giao tiếp công sở',
+        has_notes: false,
+        has_feedback: false,
+      });
+    if (path === '/lessons/' + lesson + '/pce-packages')
+      return reply({
+        lesson_id: lesson,
+        enrollment_id: enrollment,
+        placement_enabled: true,
+        auto_release_remedial: false,
+        stage3_package: null,
+        stage4_package: null,
+        packages: [],
+      });
+    if (path === '/lessons/' + lesson + '/placement-verification')
+      return reply({
+        status: 'confirmed',
+        context: 'trial',
+        source: 'bank',
+        attempt_id: attempt,
+        revision: 2,
+        skill_profile: {
+          reading: { independent: score },
+          speaking: { independent: score },
+        },
+        required: [],
+        tasks: [],
+        observations: [],
+        online: { correct: 24, total: 30, simulation: false, reading_ratings: [] },
+        ...(ragPreviewEnabled ? { rag_preview_enabled: true } : {}),
+        comparison: {
+          key: compKey,
+          rubric: 'office-dual-v2-primary',
+          gap: 6,
+          maxCriterionGap: 12,
+          missingSources: 0,
+          models: [
+            {
+              model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+              writing: {
+                score: 76,
+                tasks: [
+                  {
+                    id: 'task1',
+                    score: 70,
+                    points: [
+                      {
+                        criterion: 'task_achievement',
+                        score: 64,
+                        source: 1,
+                        quote: 'Thursday works.',
+                      },
+                      { criterion: 'coherence', score: 72, source: 1, quote: 'Thursday works.' },
+                      {
+                        criterion: 'lexical_resource',
+                        score: 72,
+                        source: 1,
+                        quote: 'Thursday works.',
+                      },
+                      {
+                        criterion: 'grammar_accuracy',
+                        score: 72,
+                        source: 1,
+                        quote: 'Thursday works.',
+                      },
+                    ],
+                  },
+                  {
+                    id: 'task2',
+                    score: 80,
+                    points: [
+                      { criterion: 'task_achievement', score: 80, source: 1, quote: 'Move sync.' },
+                      { criterion: 'coherence', score: 80, source: 1, quote: 'Move sync.' },
+                      { criterion: 'lexical_resource', score: 80, source: 1, quote: 'Move sync.' },
+                      { criterion: 'grammar_accuracy', score: 80, source: 1, quote: 'Move sync.' },
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              model: 'qwen/qwen4-35b-a3b',
+              writing: {
+                score: 82,
+                tasks: [
+                  {
+                    id: 'task1',
+                    score: 79,
+                    points: [
+                      {
+                        criterion: 'task_achievement',
+                        score: 76,
+                        source: 1,
+                        quote: 'Thursday works.',
+                      },
+                      { criterion: 'coherence', score: 80, source: 1, quote: 'Thursday works.' },
+                      {
+                        criterion: 'lexical_resource',
+                        score: 80,
+                        source: 1,
+                        quote: 'Thursday works.',
+                      },
+                      {
+                        criterion: 'grammar_accuracy',
+                        score: 80,
+                        source: 1,
+                        quote: 'Thursday works.',
+                      },
+                    ],
+                  },
+                  {
+                    id: 'task2',
+                    score: 84,
+                    points: [
+                      { criterion: 'task_achievement', score: 84, source: 1, quote: 'Move sync.' },
+                      { criterion: 'coherence', score: 84, source: 1, quote: 'Move sync.' },
+                      { criterion: 'lexical_resource', score: 84, source: 1, quote: 'Move sync.' },
+                      { criterion: 'grammar_accuracy', score: 84, source: 1, quote: 'Move sync.' },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+    if (path === '/lessons/' + lesson + '/assessment-rag') {
+      ragRequests += 1;
+      return reply({
+        run_id: id(20),
+        status: ragRevoked ? 'stale' : 'complete',
+        arm: 'M4b',
+        snapshot_id: id(21),
+        manifest_hash: 'b'.repeat(64),
+        prompt_version: 'assessment-rag-v1',
+        comparison_key: compKey,
+        evidence_version: 2,
+        decision_confirmed: true,
+        slots: [
+          {
+            slot: 'A',
+            actual_model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+            ratings: [
+              {
+                task_id: 'task1',
+                criterion: 'task_achievement',
+                score: ragRevoked ? null : 64,
+                evidence_kind: ragRevoked ? 'abstain' : 'missing_requirement',
+                quotes: [],
+                guidance: ragRevoked
+                  ? []
+                  : [
+                      {
+                        chunk_id: id(30),
+                        source_id: id(31),
+                        source_key: 'S1',
+                        version: 1,
+                        kind: 'rule',
+                        body: 'Xác nhận đủ ngày và giờ họp ở toàn văn.',
+                      },
+                      {
+                        chunk_id: id(32),
+                        source_id: id(33),
+                        source_key: 'E1',
+                        version: 1,
+                        kind: 'example',
+                        body: 'Ví dụ thiếu giờ họp E1.',
+                      },
+                    ],
+                reason: ragRevoked
+                  ? 'Căn cứ trích dẫn đã bị thu hồi.'
+                  : 'Chỉ nêu ngày, chưa nêu giờ họp cụ thể.',
+                abstain_code: ragRevoked ? 'insufficient_source' : null,
+                needs_review: true,
+              },
+            ],
+          },
+        ],
+      });
+    }
+    if (path === '/lessons/' + lesson + '/assessment-feedback' && req.method() === 'POST') {
+      expect(req.headers()['idempotency-key']).toBeTruthy();
+      feedbackPosts += 1;
+      return reply(
+        {
+          feedback_id: id(40),
+          revision: feedbackPosts,
+          state: 'recorded',
+          example_review_id: null,
+          example_verdict: null,
+        },
+        201,
+      );
+    }
+    if (
+      path.includes('assignments') ||
+      path.includes('substitute-requests') ||
+      path.includes('notifications') ||
+      path.includes('attachments')
+    )
+      return reply({ items: [], next_cursor: null });
+    return reply({ code: 'NOT_FOUND' }, 404);
+  });
+
+  // 1) Flag OFF -> zero RAG panel DOM and zero /assessment-rag requests
+  await page.goto('/teacher/buoi-hoc/' + lesson);
+  await expect(panel(page)).toContainText('Chấm chéo bài Viết');
+  await expect(page.getByTestId('assessment-rag-qa-panel')).toHaveCount(0);
+  expect(ragRequests).toBe(0);
+
+  // 2) Flag ON -> displays quotes/guidance/reason/needs-review and saves separate feedback
+  ragPreviewEnabled = true;
+  await page.reload();
+  const ragBox = page.getByTestId('assessment-rag-qa-panel');
+  await expect(ragBox).toBeVisible();
+  await expect(ragBox).toContainText('Câu trong bài');
+  await expect(ragBox).toContainText('Hướng dẫn chấm');
+  await expect(ragBox).toContainText('[S1 v1]');
+  await expect(ragBox).toContainText('[E1 v1]');
+  await expect(ragBox).toContainText('Cần xem lại');
+  await ragBox
+    .getByTestId('assessment-rag-feedback-form')
+    .locator('textarea')
+    .fill('Thiếu giờ họp cụ thể trong toàn văn.');
+  await ragBox.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
+  await expect(ragBox).toContainText('Đã lưu nhận xét thử nghiệm (bản 1)');
+  expect(feedbackPosts).toBe(1);
+
+  // 3) Revoked source -> stale badge, citation removed immediately
+  ragRevoked = true;
+  await page.reload();
+  await expect(ragBox).toContainText('Đã cũ hoặc thu hồi căn cứ');
+  await expect(ragBox).toContainText('Không có căn cứ hiệu lực.');
+  await expect(ragBox).not.toContainText('[E1 v1]');
+});

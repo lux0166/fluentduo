@@ -214,7 +214,7 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
         <span className="text-xs font-semibold text-foreground">
           Lưu nhận xét thử nghiệm (tách riêng khỏi nút xác nhận lộ trình)
         </span>
-        <div className="grid gap-2 sm:grid-cols-4">
+        <div className="grid gap-2 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs">
             <span>Bài</span>
             <select

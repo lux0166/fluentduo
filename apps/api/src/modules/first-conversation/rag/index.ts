@@ -8,3 +8,4 @@ export * from './rater';
 export * from './worker';
 export * from './api.schemas';
 export * from './benchmark';
+export * from './live-qa-adapter';

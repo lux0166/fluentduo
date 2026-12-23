@@ -7,6 +7,10 @@ import type {
   RagRetrievalAuthContext,
 } from '../../apps/api/src/modules/first-conversation/rag/contracts';
 import {
+  createQaLiveOpenAiAdapter,
+  readQaLiveConfigFromEnv,
+} from '../../apps/api/src/modules/first-conversation/rag/live-qa-adapter';
+import {
   buildBaselineRuleChunks,
   buildSecurityAndExampleChunks,
   buildThirtyTwoSyntheticCases,
@@ -16,25 +20,38 @@ import {
 
 function parseArgs(argv: readonly string[]) {
   const runStamp = new Date().toISOString().replace(/[:.]/gu, '-');
-  let outDir = path.resolve(process.cwd(), '.data', 'assessment-rag', 'reports', `run-${runStamp}`);
+  let mode: 'offline' | 'qa-live' = 'offline';
+  let outDir = '';
   let arms: RagArm[] = ['M3', 'M4a', 'M4b'];
   let checkOrderSwap = true;
+  let maxCases: number | null = null;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--out' && argv[i + 1]) {
-      outDir = path.resolve(argv[i + 1] ?? outDir);
+    if (arg === '--mode' && argv[i + 1]) {
+      const m = argv[i + 1];
+      if (m === 'offline' || m === 'qa-live') mode = m;
+      i += 1;
+    } else if (arg === '--out' && argv[i + 1]) {
+      outDir = path.resolve(argv[i + 1] ?? '');
       i += 1;
     } else if (arg === '--arms' && argv[i + 1]) {
       const raw = (argv[i + 1] ?? '').split(',').map((s) => s.trim());
       const valid = raw.filter((s): s is RagArm => s === 'M3' || s === 'M4a' || s === 'M4b');
       if (valid.length > 0) arms = valid;
       i += 1;
+    } else if (arg === '--max-cases' && argv[i + 1]) {
+      const parsed = Number.parseInt(argv[i + 1] ?? '', 10);
+      if (Number.isFinite(parsed) && parsed > 0) maxCases = parsed;
+      i += 1;
     } else if (arg === '--no-order-swap') {
       checkOrderSwap = false;
     }
   }
-  return { outDir, arms, checkOrderSwap };
+  const resolvedOut =
+    outDir ||
+    path.resolve(process.cwd(), '.data', 'assessment-rag', 'reports', `${mode}-${runStamp}`);
+  return { mode, outDir: resolvedOut, arms, checkOrderSwap, maxCases };
 }
 
 function assertSafeReportDirectory(outDir: string): void {
@@ -50,7 +67,7 @@ function assertSafeReportDirectory(outDir: string): void {
 }
 
 async function main(): Promise<void> {
-  const { outDir, arms, checkOrderSwap } = parseArgs(process.argv.slice(2));
+  const { mode, outDir, arms, checkOrderSwap, maxCases } = parseArgs(process.argv.slice(2));
   assertSafeReportDirectory(outDir);
 
   const auth: RagRetrievalAuthContext = {
@@ -68,16 +85,44 @@ async function main(): Promise<void> {
     ...buildSecurityAndExampleChunks({ e1Approved: true, e2Approved: true }),
   ];
 
-  const cases = buildThirtyTwoSyntheticCases();
-  const output = await runPairedRagBenchmark({
-    cases,
-    candidates,
-    auth,
-    rubricVersion: rubric,
-    snapshotId: SNAPSHOT_V2_ID,
-    arms,
-    checkOrderSwap,
-  });
+  const allCases = buildThirtyTwoSyntheticCases();
+  const cases =
+    maxCases !== null
+      ? allCases.slice(0, maxCases)
+      : mode === 'qa-live'
+        ? allCases.slice(0, 8)
+        : allCases;
+
+  let output;
+  let qaTelemetry: { requestsSent: number; totalTokens: number; estimatedCostUsd: number } | null =
+    null;
+
+  if (mode === 'qa-live') {
+    const liveConfig = readQaLiveConfigFromEnv(process.env);
+    const live = createQaLiveOpenAiAdapter(liveConfig);
+    output = await runPairedRagBenchmark({
+      cases,
+      candidates,
+      auth,
+      rubricVersion: rubric,
+      snapshotId: SNAPSHOT_V2_ID,
+      arms,
+      ...(liveConfig.models ? { models: liveConfig.models } : {}),
+      adapter: live.adapter,
+      checkOrderSwap,
+    });
+    qaTelemetry = live.getTelemetry();
+  } else {
+    output = await runPairedRagBenchmark({
+      cases,
+      candidates,
+      auth,
+      rubricVersion: rubric,
+      snapshotId: SNAPSHOT_V2_ID,
+      arms,
+      checkOrderSwap,
+    });
+  }
 
   fs.mkdirSync(outDir, { recursive: true });
   const csvPath = path.join(outDir, 'rows.csv');
@@ -88,6 +133,7 @@ async function main(): Promise<void> {
   console.log(
     JSON.stringify(
       {
+        mode,
         out_dir: path.relative(process.cwd(), outDir).replace(/\\/gu, '/'),
         csv_rows: output.rows.length,
         report_hash: output.summary.report_hash,
@@ -97,6 +143,7 @@ async function main(): Promise<void> {
         paired_deltas: output.summary.paired_deltas,
         example_order_swap: output.summary.example_order_swap,
         qa_gate: output.summary.qa_gate,
+        ...(qaTelemetry ? { qa_live_telemetry: qaTelemetry } : {}),
       },
       null,
       2,
