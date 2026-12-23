@@ -314,6 +314,41 @@ test('use one verified primary score per criterion and keep feedback independent
   assert.equal(result?.writing.score, 78);
   assert.equal(result?.writing.tasks?.[1]?.criteria?.coherence.score, 80);
   assert.equal(result?.writing.tasks?.[0]?.score, 75);
+  const notes =
+    result?.writing.tasks?.flatMap((t) => Object.values(t.criteria ?? {}).map((x) => x.note_vi)) ??
+    [];
+  assert.equal(new Set(notes).size, 8);
+  assert.ok(notes.every((n) => n.startsWith('Tự kiểm tra')));
+  const valid = 'Bạn đã nêu rõ thời gian họp mới.';
+  const partial = await gradePlacementWriting(
+    input,
+    {
+      ...channel,
+      adapter: {
+        async generateStructuredJson() {
+          return {
+            model: models[0],
+            parsedContent: {
+              task1: {
+                task_achievement: valid,
+                coherence: valid,
+                lexical_resource: 'Great résumé here',
+                grammar_accuracy: 'Điểm của bạn là 90.',
+              },
+              task2: {},
+              corrections: [],
+            },
+          };
+        },
+      },
+    },
+    primary,
+  );
+  assert.equal(partial?.writing.score, 78);
+  const first = partial?.writing.tasks?.[0]?.criteria;
+  assert.equal(first?.task_achievement.note_vi, valid);
+  for (const c of [first?.coherence, first?.lexical_resource, first?.grammar_accuracy])
+    assert.match(c?.note_vi ?? '', /^Tự kiểm tra/);
   for (const invalid of [
     { ...primary, model: models[1] },
     { ...primary, writing: { score: 99, tasks } },

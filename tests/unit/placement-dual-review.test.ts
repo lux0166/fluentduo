@@ -1,3 +1,7 @@
+import {
+  withRaterFallback,
+  fallbackModel,
+} from '../../apps/api/src/modules/first-conversation/placement-fallback';
 import { parseOpenAiSsePayload } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { prepareSubmitted } from '../../apps/api/src/modules/first-conversation/dual-writing.policy';
 import {
@@ -348,4 +352,37 @@ test('no alternate rater after withdrawal, opt-out, primary failure, or a mismat
     assert.deepEqual(seen, mode === 'both-down' ? [first, 'poolside/laguna-xs-2.1'] : [first]);
     assert.equal(answer.writing?.score ?? null, mode === 'healthy' ? 80 : null);
   }
+});
+
+test('a timeout cools only this secondary, rechecks eligibility, and admits one recovery probe', async () => {
+  const scope = {};
+  const calls: string[] = [];
+  let now = 0;
+  const run = (allowed = true, key = scope) =>
+    withRaterFallback(
+      models[1],
+      true,
+      async (name) => {
+        calls.push(name);
+        if (name === models[1] && !now)
+          throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'timeout', true);
+        return 1;
+      },
+      async () => allowed,
+      key,
+      () => now,
+    );
+  assert.equal((await run()).model, fallbackModel);
+  await assert.rejects(run(false));
+  assert.equal((await run()).model, fallbackModel);
+  assert.deepEqual(calls, [models[1], fallbackModel, fallbackModel]);
+  now = 1;
+  assert.equal((await run(true, {})).model, models[1]);
+  now = 301000;
+  const pair = await Promise.all([run(), run()]);
+  assert.deepEqual(
+    pair.map((x) => x.model),
+    [models[1], fallbackModel],
+  );
+  assert.equal((await run()).model, models[1]);
 });

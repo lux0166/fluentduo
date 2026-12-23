@@ -402,3 +402,18 @@ test('public build does not request a verification form without lesson access', 
   await expect(panel(page)).toHaveCount(0);
   expect(state.requests).toBe(0);
 });
+
+test('new reviews appear without losing an unsaved decision', async ({ page }) => {
+  const { state, open } = await classroom(page, 'teacher', 'direct');
+  state.revision = 2;
+  state.saved = skills.map((skill) => ({ skill, phase: 'independent' }));
+  state.mode = 'unavailable';
+  await open();
+  const box = panel(page);
+  await expect(box).toContainText('Chưa có đánh giá AI');
+  await box.getByLabel('Lý do quyết định').fill('Kiểm tra lại giờ họp.');
+  state.mode = 'disagreement';
+  await expect(box).toContainText('Hai AI bất đồng', { timeout: 12000 });
+  await expect(box.getByLabel('Lý do quyết định')).toHaveValue('Kiểm tra lại giờ họp.');
+  expect(state.posts).toHaveLength(0);
+});
