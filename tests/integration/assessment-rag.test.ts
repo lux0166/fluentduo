@@ -21,7 +21,7 @@ import {
   enqueueAssessmentRagRun,
   processClaimedAssessmentRagRun,
 } from '../../apps/api/src/modules/first-conversation/rag/worker';
-import { testApp } from '../helpers/test-app';
+import { objectBody, testApp } from '../helpers/test-app';
 
 let ctx: Awaited<ReturnType<typeof testApp>>;
 let runtimePool: Pool;
@@ -367,7 +367,7 @@ async function seedSubmittedWritingFixture(scope: string, adminId: string) {
 
   await ctx.fixtures.query(
     `INSERT INTO placement_submissions(attempt_id, input_revision, form_snapshot, responses, writing_drafts, objective_result)
-     VALUES ($1, 1, $2::jsonb, '{}'::jsonb, $3::jsonb, '{}'::jsonb)`,
+     VALUES ($1, 1, $2::jsonb, '{}'::jsonb, $3::jsonb, '{"total_correct":6,"total_questions":10}'::jsonb)`,
     [
       attemptId,
       JSON.stringify({
@@ -699,4 +699,387 @@ test('PR 3: worker deduplicates jobs, handles single-model failure as partial, e
     )
   ).rows[0]?.cnt;
   assert.equal(revokeCitations, 0);
+});
+
+async function seedIndependentObservations(params: {
+  attemptId: string;
+  lessonId: string;
+  teacherId: string;
+}) {
+  await ctx.fixtures.query(
+    `INSERT INTO placement_observations(attempt_id, lesson_id, teacher_id, skill, phase, revision, task_version, result, support)
+     VALUES
+       ($1, $2, $3, 'reading', 'independent', 1, 'reading-v1', '{"correct":4,"total":4,"completed":true,"missedRequired":[],"fields":{"day":"Thursday","time":"2:30 PM","room":"B","preparation":"progress report"}}'::jsonb, '[]'::jsonb),
+       ($1, $2, $3, 'speaking', 'independent', 2, 'speaking-v1', '{"correct":4,"total":4,"completed":true,"missedRequired":[],"fields":{"day":"Friday","time":"10:00","room":"C","preparation":"budget"}}'::jsonb, '[]'::jsonb)`,
+    [params.attemptId, params.lessonId, params.teacherId],
+  );
+  await ctx.fixtures.query(`UPDATE placement_attempts SET revision = 2 WHERE id = $1`, [
+    params.attemptId,
+  ]);
+}
+
+test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempotency, 409 conflict, anti-self-review, snapshot activation, and instant revocation hiding', async () => {
+  const scope = `qa-api-${randomUUID().slice(0, 8)}`;
+  const admin = await ctx.actor('admin');
+  const reviewer = await ctx.actor('teacher');
+  const otherTeacher = await ctx.actor('teacher');
+  const fx = await seedSubmittedWritingFixture(scope, admin.id);
+  const compKey = createHash('sha256').update(`comp:${fx.attemptId}`).digest('hex');
+
+  // Enqueue and complete a healthy RAG run before confirmation
+  const queued = await enqueueAssessmentRagRun(runtimePool, {
+    scope_id: scope,
+    attempt_id: fx.attemptId,
+    enrollment_id: fx.enrollmentId,
+    comparison_key: compKey,
+    rubric_version: rubric,
+    arm: 'M4a',
+  });
+  assert.ok(queued.run_id);
+  const claimed = await claimNextAssessmentRagRun(runtimePool, scope, 60);
+  assert.ok(claimed);
+  const processed = await processClaimedAssessmentRagRun(runtimePool, claimed, {
+    send: makeHealthyStubAdapter(),
+    retrievalTimeoutMs: 2000,
+    runTimeoutMs: 10_000,
+  });
+  assert.equal(processed.status, 'complete');
+
+  const tutorClient = await ctx.client(fx.teacher);
+  const studentClient = await ctx.client(fx.student);
+  const otherTeacherClient = await ctx.client(otherTeacher);
+  const reviewerClient = await ctx.client(reviewer);
+  const adminClient = await ctx.client(admin);
+
+  const prevMode = ctx.config.env.ASSESSMENT_RAG_MODE;
+  const prevScope = ctx.config.env.ASSESSMENT_RAG_SCOPE_ID;
+  const prevTeachers = [...ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS];
+  const prevStudents = [...ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS];
+  const prevReviewers = [...ctx.config.env.ASSESSMENT_RAG_REVIEWER_IDS];
+
+  try {
+    // 1) With flag OFF, every new endpoint returns 404 and placement-verification hides rag_preview_enabled
+    ctx.config.env.ASSESSMENT_RAG_MODE = 'off';
+    const offGet = await tutorClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/assessment-rag`,
+    );
+    assert.equal(offGet.status, 404);
+    const offFb = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      {
+        evidence_version: 2,
+        comparison_key: compKey,
+        task_id: 'task1',
+        criterion: 'task_achievement',
+        teacher_score: 65,
+        error_tag: 'missing_time',
+        rationale: 'Missing meeting time across the response.',
+        expected_revision: 0,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(offFb.status, 404);
+    const offRevoke = await adminClient.request(
+      'POST',
+      `/api/v1/assessment-rag/sources/${fx.firstRuleSourceId}/revoke`,
+      { reason_code: 'off_check' },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(offRevoke.status, 404);
+
+    // Seed independent observations and verify placement-verification omits rag_preview_enabled when OFF
+    await seedIndependentObservations({
+      attemptId: fx.attemptId,
+      lessonId: fx.lessonId,
+      teacherId: fx.teacher.id,
+    });
+    const pvOff = await tutorClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/placement-verification`,
+    );
+    assert.equal(pvOff.status, 200);
+    assert.equal(objectBody(pvOff.body).rag_preview_enabled, undefined);
+
+    // 2) Turn ON teacher_preview for allowlisted QA teacher & student
+    ctx.config.env.ASSESSMENT_RAG_MODE = 'teacher_preview';
+    ctx.config.env.ASSESSMENT_RAG_SCOPE_ID = scope;
+    ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = [fx.teacher.id];
+    ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS = [fx.student.id];
+    ctx.config.env.ASSESSMENT_RAG_REVIEWER_IDS = [fx.teacher.id, reviewer.id];
+
+    // Teacher sees rag_preview_enabled=true; student never sees it
+    const pvOn = await tutorClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/placement-verification`,
+    );
+    assert.equal(pvOn.status, 200);
+    assert.equal(objectBody(pvOn.body).rag_preview_enabled, true);
+
+    const pvStudent = await studentClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/placement-verification`,
+    );
+    assert.equal(pvStudent.status, 200);
+    assert.equal(objectBody(pvStudent.body).rag_preview_enabled, undefined);
+
+    // Unauthorized callers (student & other teacher) are denied
+    assert.equal(
+      (await studentClient.request('GET', `/api/v1/lessons/${fx.lessonId}/assessment-rag`)).status,
+      403,
+    );
+    assert.equal(
+      (await otherTeacherClient.request('GET', `/api/v1/lessons/${fx.lessonId}/assessment-rag`))
+        .status,
+      404,
+    );
+
+    // Assigned QA teacher gets 200 with Cache-Control: no-store and both slots
+    const ragView = await tutorClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/assessment-rag`,
+    );
+    assert.equal(ragView.status, 200);
+    assert.match(String(ragView.headers.get('cache-control') ?? ''), /no-store/i);
+    const ragBody = objectBody(ragView.body);
+    assert.equal(ragBody.status, 'complete');
+    assert.equal(ragBody.decision_confirmed, false);
+    assert.equal(Array.isArray(ragBody.slots) ? ragBody.slots.length : 0, 2);
+
+    // Feedback before teacher confirmation is rejected (409)
+    const fbBeforeConfirm = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      {
+        evidence_version: 2,
+        comparison_key: compKey,
+        task_id: 'task1',
+        criterion: 'task_achievement',
+        teacher_score: 65,
+        error_tag: 'missing_time',
+        rationale: 'Should fail before decision confirmation.',
+        expected_revision: 0,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(fbBeforeConfirm.status, 409);
+
+    // Confirm placement decision as assigned teacher
+    await ctx.fixtures.query(
+      `INSERT INTO placement_decisions(attempt_id, evidence_version, status, skill_profile, recommendation, reviewer_id, reviewed_at)
+       VALUES ($1, 2, 'confirmed', '{}'::jsonb, '{}'::jsonb, $2, now())`,
+      [fx.attemptId, fx.teacher.id],
+    );
+
+    // Feedback WITHOUT reuse_permission_version blocks example candidate
+    const fbNoConsent = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      {
+        evidence_version: 2,
+        comparison_key: compKey,
+        task_id: 'task1',
+        criterion: 'task_achievement',
+        teacher_score: 65,
+        error_tag: 'missing_time',
+        rationale: 'Day stated, exact time absent in every sentence.',
+        expected_revision: 0,
+        sanitized_example: 'Synthetic blocked example without reuse permission.',
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(fbNoConsent.status, 201);
+    assert.equal(objectBody(fbNoConsent.body).revision, 1);
+    assert.equal(objectBody(fbNoConsent.body).example_verdict, 'blocked');
+
+    // Feedback WITH reuse_permission_version succeeds (201), replays safely on same key, rejects mismatched body, rejects stale revision (409)
+    const fbKey = randomUUID();
+    const fbPayload = {
+      evidence_version: 2,
+      comparison_key: compKey,
+      task_id: 'task1',
+      criterion: 'task_achievement',
+      teacher_score: 65,
+      error_tag: 'missing_time',
+      rationale: 'Confirmed day but omitted exact meeting time across all sentences.',
+      expected_revision: 1,
+      reuse_permission_version: 1,
+      sanitized_example:
+        'Task1 email_confirmation: confirms meeting day only and omits time across the full text; cap task_achievement around 65.',
+      rule_source_id: fx.firstRuleSourceId,
+    };
+    const fbOk = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      fbPayload,
+      { 'Idempotency-Key': fbKey },
+    );
+    assert.equal(fbOk.status, 201);
+    const fbOkBody = objectBody(fbOk.body);
+    assert.equal(fbOkBody.revision, 2);
+    assert.equal(fbOkBody.example_verdict, 'pending');
+    const reviewId = String(fbOkBody.example_review_id);
+    assert.ok(reviewId.length > 0);
+
+    // Same key + same body -> idempotent replay returns identical feedback_id & revision
+    const fbReplay = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      fbPayload,
+      { 'Idempotency-Key': fbKey },
+    );
+    assert.equal(fbReplay.status, 201);
+    assert.equal(objectBody(fbReplay.body).feedback_id, fbOkBody.feedback_id);
+
+    // Same key + different body -> 409 IDEMPOTENCY_MISMATCH
+    const fbMismatch = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      { ...fbPayload, teacher_score: 70 },
+      { 'Idempotency-Key': fbKey },
+    );
+    assert.equal(fbMismatch.status, 409);
+
+    // New key + stale expected_revision -> 409 VERSION_CONFLICT
+    const fbStale = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      { ...fbPayload, expected_revision: 0 },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(fbStale.status, 409);
+
+    // 3) Self-review by author is strictly rejected (403) even though author is in reviewer allowlist
+    const selfReview = await tutorClient.request(
+      'POST',
+      `/api/v1/assessment-rag/examples/${reviewId}/review`,
+      {
+        expected_revision: 1,
+        verdict: 'approved',
+        reason_code: 'self_attempt',
+        sanitized_example: fbPayload.sanitized_example,
+        rule_id: fx.firstRuleSourceId,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(selfReview.status, 403);
+
+    // 4) Independent second reviewer approves example -> creates 'approved' source (NOT active yet)
+    const approved = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/examples/${reviewId}/review`,
+      {
+        expected_revision: 1,
+        verdict: 'approved',
+        reason_code: 'verified_synthetic_example',
+        sanitized_example: fbPayload.sanitized_example,
+        rule_id: fx.firstRuleSourceId,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(approved.status, 200);
+    const publishedSourceId = String(objectBody(approved.body).published_source_id);
+    assert.ok(publishedSourceId.length > 0);
+    const srcStatus = (
+      await runtimePool.query<{ status: string }>(
+        `SELECT status FROM assessment_sources WHERE id = $1`,
+        [publishedSourceId],
+      )
+    ).rows[0]?.status;
+    assert.equal(srcStatus, 'approved');
+
+    // 5) Build frozen snapshot v2, verify activation requires benchmark pass & matching parent_id
+    const snapV2 = await buildFrozenSnapshot(runtimePool, {
+      scope_id: scope,
+      rubric_version: rubric,
+      actor_id: reviewer.id,
+      dryRun: false,
+    });
+    assert.ok(snapV2.snapshot_id);
+
+    // Without server benchmark pass -> 409
+    const actNoBench = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/snapshots/${snapV2.snapshot_id}/activate`,
+      { expected_parent_id: fx.activeSnapshotId, manifest_hash: snapV2.manifest_hash },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(actNoBench.status, 409);
+
+    await recordSnapshotBenchmarkPass(runtimePool, {
+      scope_id: scope,
+      snapshot_id: snapV2.snapshot_id,
+      manifest_hash: snapV2.manifest_hash,
+      benchmark_report_hash: createHash('sha256')
+        .update(`bench:${snapV2.manifest_hash}`)
+        .digest('hex'),
+    });
+
+    // Stale expected_parent_id -> 409
+    const actWrongParent = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/snapshots/${snapV2.snapshot_id}/activate`,
+      { expected_parent_id: null, manifest_hash: snapV2.manifest_hash },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(actWrongParent.status, 409);
+
+    // Correct parent & manifest -> 200 active
+    const actOk = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/snapshots/${snapV2.snapshot_id}/activate`,
+      { expected_parent_id: fx.activeSnapshotId, manifest_hash: snapV2.manifest_hash },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(actOk.status, 200);
+    assert.equal(objectBody(actOk.body).status, 'active');
+
+    // 6) Revoking cited rule source immediately hides its citations in GET /assessment-rag and is safe to repeat
+    const rev1 = await adminClient.request(
+      'POST',
+      `/api/v1/assessment-rag/sources/${fx.firstRuleSourceId}/revoke`,
+      { reason_code: 'qa_revocation_drill' },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(rev1.status, 200);
+    assert.equal(objectBody(rev1.body).already_revoked, false);
+
+    const rev2 = await adminClient.request(
+      'POST',
+      `/api/v1/assessment-rag/sources/${fx.firstRuleSourceId}/revoke`,
+      { reason_code: 'qa_revocation_drill' },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(rev2.status, 200);
+    assert.equal(objectBody(rev2.body).already_revoked, true);
+
+    const afterRevokeView = await tutorClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/assessment-rag`,
+    );
+    assert.equal(afterRevokeView.status, 200);
+    const afterBody = objectBody(afterRevokeView.body);
+    assert.equal(afterBody.status, 'stale');
+    const slots = afterBody.slots as Array<{
+      ratings: Array<{
+        task_id: string;
+        criterion: string;
+        guidance: unknown[];
+        needs_review: boolean;
+      }>;
+    }>;
+    const task1Ta = slots[0]?.ratings.find(
+      (r) => r.task_id === 'task1' && r.criterion === 'task_achievement',
+    );
+    assert.ok(task1Ta);
+    assert.equal(task1Ta.guidance.length, 0);
+    assert.equal(task1Ta.needs_review, true);
+  } finally {
+    ctx.config.env.ASSESSMENT_RAG_MODE = prevMode;
+    ctx.config.env.ASSESSMENT_RAG_SCOPE_ID = prevScope;
+    ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = prevTeachers;
+    ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS = prevStudents;
+    ctx.config.env.ASSESSMENT_RAG_REVIEWER_IDS = prevReviewers;
+  }
 });

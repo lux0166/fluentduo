@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AssessmentRagContent, type AssessmentRagView } from '../src/assessment-rag-panel';
 import { WritingComparison } from '../src/writing-comparison';
 import type { TeacherPlacement } from '../src/pce/pce-data';
 
@@ -70,4 +71,90 @@ test('flag flat profiles for inspection without modifying a legitimate tie', () 
     point.score = 71;
   }
   assert.doesNotMatch(render(), /8 lượt chấm/);
+});
+
+test('hide RAG QA panel completely when rag_preview_enabled is off or omitted', () => {
+  const data = {
+    comparison: {
+      models: [
+        {
+          model: 'nvidia/primary',
+          writing: {
+            score: 76,
+            tasks: [
+              {
+                id: 'task1',
+                score: 76,
+                points: [
+                  { criterion: 'task_achievement', score: 76, source: 1, quote: 'Thursday works.' },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      rubric: 'office-dual-v2-primary',
+      gap: null,
+      maxCriterionGap: null,
+      missingSources: 0,
+      key: 'cmp-1',
+    },
+  } as TeacherPlacement;
+
+  const html = renderToStaticMarkup(
+    createElement(WritingComparison, { data, lessonId: '11111111-1111-4111-8111-111111111111' }),
+  );
+  assert.doesNotMatch(html, /assessment-rag-qa-panel/);
+  assert.doesNotMatch(html, /Đối chiếu căn cứ/);
+  assert.doesNotMatch(html, /Lưu nhận xét thử nghiệm/);
+});
+
+test('render RAG QA comparison view with quotes, guidance, rationale, and needs-review state', () => {
+  const view: AssessmentRagView = {
+    run_id: '22222222-2222-4222-8222-222222222222',
+    status: 'complete',
+    arm: 'M4b',
+    snapshot_id: '33333333-3333-4333-8333-333333333333',
+    manifest_hash: 'a'.repeat(64),
+    prompt_version: 'assessment-rag-v1',
+    comparison_key: 'cmp-key',
+    evidence_version: 2,
+    decision_confirmed: true,
+    slots: [
+      {
+        slot: 'A',
+        actual_model: 'fake/model-a',
+        ratings: [
+          {
+            task_id: 'task1',
+            criterion: 'task_achievement',
+            score: 65,
+            evidence_kind: 'missing_requirement',
+            quotes: ['I can meet on Thursday.'],
+            guidance: [
+              {
+                chunk_id: '44444444-4444-4444-8444-444444444444',
+                source_id: '55555555-5555-4555-8555-555555555555',
+                source_key: 'S1',
+                version: 1,
+                kind: 'rule',
+                body: 'Confirm both day and exact time across the full text.',
+              },
+            ],
+            reason: 'Chưa nêu giờ cụ thể ở bất kỳ câu nào.',
+            abstain_code: null,
+            needs_review: true,
+          },
+        ],
+      },
+    ],
+  };
+
+  const html = renderToStaticMarkup(createElement(AssessmentRagContent, { view }));
+  assert.match(html, /assessment-rag-qa-panel/);
+  assert.match(html, /Câu trong bài/);
+  assert.match(html, /Hướng dẫn chấm/);
+  assert.match(html, /Lý do/);
+  assert.match(html, /Cần xem lại/);
+  assert.match(html, /\[S1 v1\]/);
 });

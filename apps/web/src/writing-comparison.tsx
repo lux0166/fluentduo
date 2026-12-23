@@ -1,4 +1,5 @@
 import type { TeacherPlacement } from './pce/pce-data';
+import { AssessmentRagPanel } from './assessment-rag-panel';
 const criteria = {
   task_achievement: 'Đáp ứng yêu cầu',
   coherence: 'Mạch lạc',
@@ -22,7 +23,13 @@ function raterName(model?: string) {
       return model ?? '—';
   }
 }
-export function WritingComparison({ data }: { data: TeacherPlacement }) {
+export function WritingComparison({
+  data,
+  lessonId,
+}: {
+  data: TeacherPlacement;
+  lessonId?: string;
+}) {
   const report = data.comparison;
   if (!report) return null;
   const [a, b] = report.models;
@@ -118,6 +125,7 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
           Giáo viên đã chọn <strong>{writingActions[data.writing_action]}</strong>
         </p>
       )}
+      {lessonId && data.rag_preview_enabled && <AssessmentRagPanel lessonId={lessonId} />}
     </section>
   );
 }

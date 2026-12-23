@@ -91,6 +91,8 @@ import { FirstConversationService } from './modules/first-conversation/first-con
 import { PlacementVerificationController } from './modules/first-conversation/placement-verification.controller';
 import { PlacementRecommendationService } from './modules/first-conversation/placement-recommendation.service';
 import { PlacementVerificationService } from './modules/first-conversation/placement-verification.service';
+import { AssessmentRagController } from './modules/first-conversation/rag/assessment-rag.controller';
+import { AssessmentRagFeedbackService } from './modules/first-conversation/rag/feedback.service';
 import { FirstConversationAssessmentController } from './modules/first-conversation/assessment.controller';
 import { FirstConversationAssessmentService } from './modules/first-conversation/assessment.service';
 import { BroadcastsController } from './modules/admin/broadcasts.controller';
@@ -137,6 +139,7 @@ export class AppModule {
         FirstConversationController,
         FirstConversationAssessmentController,
         PlacementVerificationController,
+        AssessmentRagController,
         DashboardController,
         FinancialAnalyticsController,
         PlatformSettingsController,
@@ -210,6 +213,7 @@ export class AppModule {
         FirstConversationAssessmentService,
         PlacementRecommendationService,
         PlacementVerificationService,
+        AssessmentRagFeedbackService,
         DashboardService,
         FinancialAnalyticsService,
         PlatformSettingsService,
