@@ -709,22 +709,27 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   await expect(page.getByTestId('assessment-rag-qa-panel')).toHaveCount(0);
   expect(ragRequests).toBe(0);
 
-  // 2) Flag ON -> displays quotes/guidance/reason/needs-review and saves separate feedback
+  // 2) Flag ON -> displays academic calibration matrix, opens inspector sheet, and saves separate feedback
   ragPreviewEnabled = true;
   await page.reload();
   const ragBox = page.getByTestId('assessment-rag-qa-panel');
   await expect(ragBox).toBeVisible();
+  await expect(ragBox).toContainText('Hồ sơ đối chiếu căn cứ chấm');
   await expect(ragBox).toContainText('Câu trong bài');
   await expect(ragBox).toContainText('Hướng dẫn chấm');
   await expect(ragBox).toContainText('[S1 v1]');
   await expect(ragBox).toContainText('[E1 v1]');
   await expect(ragBox).toContainText('Cần xem lại');
-  await ragBox
+
+  await ragBox.getByTestId('rag-matrix-cell-task1-task_achievement').click();
+  const inspectorSheet = page.getByTestId('assessment-rag-inspector-sheet');
+  await expect(inspectorSheet).toBeVisible();
+  await inspectorSheet
     .getByTestId('assessment-rag-feedback-form')
     .locator('textarea')
     .fill('Thiếu giờ họp cụ thể trong toàn văn.');
-  await ragBox.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
-  await expect(ragBox).toContainText('Đã lưu nhận xét thử nghiệm (bản 1)');
+  await inspectorSheet.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
+  await expect(inspectorSheet).toContainText('Đã lưu nhận xét thử nghiệm (bản 1)');
   expect(feedbackPosts).toBe(1);
 
   // 3) Revoked source -> stale badge, citation removed immediately
