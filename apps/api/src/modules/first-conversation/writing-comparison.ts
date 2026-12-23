@@ -205,7 +205,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
       enabled && model !== a ? (model === b ? 18000 : 20000) : 98000,
     );
     if (ms <= 0) throw Error('Review expired');
-    if (prompt.schemaName === 'placement_sources_v1' && !(await current()))
+    if (prompt.schemaName !== 'placement_writing_v1' && !(await current()))
       throw Error('Review withdrawn');
     const adapter = new LiveOpenAiCompatibleAdapter(
       url,
