@@ -18,6 +18,7 @@ import {
 import type { ReplayAdapter } from '../../apps/api/src/modules/first-conversation/rag/replay';
 import {
   claimNextAssessmentRagRun,
+  drainAssessmentRagBatch,
   enqueueAssessmentRagRun,
   processClaimedAssessmentRagRun,
 } from '../../apps/api/src/modules/first-conversation/rag/worker';
@@ -1077,6 +1078,385 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
     assert.equal(task1Ta.needs_review, true);
   } finally {
     ctx.config.env.ASSESSMENT_RAG_MODE = prevMode;
+    ctx.config.env.ASSESSMENT_RAG_SCOPE_ID = prevScope;
+    ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = prevTeachers;
+    ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS = prevStudents;
+    ctx.config.env.ASSESSMENT_RAG_REVIEWER_IDS = prevReviewers;
+  }
+});
+
+test('PR 5: synthetic closed-loop acceptance (A/B -> feedback -> independent approval -> snapshot v2 -> C cites example, A & D excluded -> revoke -> staged rollback M4a -> off)', async () => {
+  const scope = `qa-loop-${randomUUID().slice(0, 8)}`;
+  const otherScope = `qa-other-${randomUUID().slice(0, 8)}`;
+  const admin = await ctx.actor('admin');
+  const reviewer = await ctx.actor('teacher');
+
+  // Create synthetic students A, B, C in same scope and D in another scope
+  const studentA = await seedSubmittedWritingFixture(scope, admin.id);
+  const studentB = await seedSubmittedWritingFixture(scope, admin.id);
+  const studentC = await seedSubmittedWritingFixture(scope, admin.id);
+  const studentD = await seedSubmittedWritingFixture(otherScope, admin.id);
+
+  // Record an official legacy writing comparison for student A to verify zero mutation throughout RAG & rollback
+  await ctx.fixtures.query(
+    `INSERT INTO placement_writing_comparisons(
+       attempt_id, enrollment_id, consent_version, result, recorded_at
+     ) VALUES ($1, $2, 1, '{"score":77,"rubric":"office-dual-v2","models":[]}'::jsonb, now())`,
+    [studentA.attemptId, studentA.enrollmentId],
+  );
+
+  // 1) Independently grade A and B BEFORE confirmation on snapshot v1 (rules only)
+  for (const fx of [studentA, studentB]) {
+    const q = await enqueueAssessmentRagRun(runtimePool, {
+      scope_id: scope,
+      attempt_id: fx.attemptId,
+      enrollment_id: fx.enrollmentId,
+      comparison_key: createHash('sha256').update(`comp:${fx.attemptId}`).digest('hex'),
+      rubric_version: rubric,
+      arm: 'M4a',
+    });
+    assert.equal(q.enqueued, true);
+    const claimed = await claimNextAssessmentRagRun(runtimePool, scope, 60);
+    assert.ok(claimed);
+    const done = await processClaimedAssessmentRagRun(runtimePool, claimed, {
+      send: makeHealthyStubAdapter(),
+      retrievalTimeoutMs: 2000,
+      runTimeoutMs: 10_000,
+    });
+    assert.equal(done.status, 'complete');
+  }
+
+  // Complete independent observations & confirm placement decision for A
+  await seedIndependentObservations({
+    attemptId: studentA.attemptId,
+    lessonId: studentA.lessonId,
+    teacherId: studentA.teacher.id,
+  });
+  await ctx.fixtures.query(
+    `INSERT INTO placement_decisions(attempt_id, evidence_version, status, skill_profile, recommendation, reviewer_id, reviewed_at)
+     VALUES ($1, 2, 'confirmed', '{"reading":{"independent":{"correct":4,"total":4,"completed":true,"missedRequired":[]}}}'::jsonb, '{"track":"workplace"}'::jsonb, $2, now())`,
+    [studentA.attemptId, studentA.teacher.id],
+  );
+  const decisionBefore = (
+    await runtimePool.query<{
+      id: string;
+      status: string;
+      skill_profile: unknown;
+      recommendation: unknown;
+    }>(
+      `SELECT id, status, skill_profile, recommendation FROM placement_decisions WHERE attempt_id = $1`,
+      [studentA.attemptId],
+    )
+  ).rows[0];
+  const frameworksBefore = (
+    await runtimePool.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM curriculum_frameworks`,
+    )
+  ).rows[0]?.cnt;
+
+  const teacherAClient = await ctx.client(studentA.teacher);
+  const teacherCClient = await ctx.client(studentC.teacher);
+  const reviewerClient = await ctx.client(reviewer);
+  const adminClient = await ctx.client(admin);
+
+  const prevMode = ctx.config.env.ASSESSMENT_RAG_MODE;
+  const prevExamples = ctx.config.env.ASSESSMENT_RAG_EXAMPLES;
+  const prevScope = ctx.config.env.ASSESSMENT_RAG_SCOPE_ID;
+  const prevTeachers = [...ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS];
+  const prevStudents = [...ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS];
+  const prevReviewers = [...ctx.config.env.ASSESSMENT_RAG_REVIEWER_IDS];
+
+  try {
+    ctx.config.env.ASSESSMENT_RAG_MODE = 'teacher_preview';
+    ctx.config.env.ASSESSMENT_RAG_EXAMPLES = true;
+    ctx.config.env.ASSESSMENT_RAG_SCOPE_ID = scope;
+    ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = [studentA.teacher.id, studentC.teacher.id];
+    ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS = [
+      studentA.student.id,
+      studentB.student.id,
+      studentC.student.id,
+    ];
+    ctx.config.env.ASSESSMENT_RAG_REVIEWER_IDS = [reviewer.id];
+
+    // 2) Teacher A submits criterion feedback with reuse permission & sanitized example
+    const fbRes = await teacherAClient.request(
+      'POST',
+      `/api/v1/lessons/${studentA.lessonId}/assessment-feedback`,
+      {
+        evidence_version: 2,
+        comparison_key: createHash('sha256').update(`comp:${studentA.attemptId}`).digest('hex'),
+        task_id: 'task1',
+        criterion: 'task_achievement',
+        teacher_score: 65,
+        error_tag: 'missing_time',
+        rationale: 'Day stated clearly but exact meeting time is absent across all sentences.',
+        expected_revision: 0,
+        reuse_permission_version: 1,
+        sanitized_example:
+          'Sanitized missing_time example: writer confirms Thursday only without specifying a meeting time in any sentence; cap task_achievement near 65.',
+        rule_source_id: studentA.firstRuleSourceId,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(fbRes.status, 201);
+    const reviewId = String(objectBody(fbRes.body).example_review_id);
+
+    // 3) Independent second reviewer approves the sanitized example
+    const revRes = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/examples/${reviewId}/review`,
+      {
+        expected_revision: 1,
+        verdict: 'approved',
+        reason_code: 'closed_loop_approved',
+        sanitized_example:
+          'Sanitized missing_time example: writer confirms Thursday only without specifying a meeting time in any sentence; cap task_achievement near 65.',
+        rule_id: studentA.firstRuleSourceId,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(revRes.status, 200);
+    const approvedExampleSourceId = String(objectBody(revRes.body).published_source_id);
+
+    // 4) Build frozen snapshot v2, record benchmark pass, and activate v2
+    const snapV2 = await buildFrozenSnapshot(runtimePool, {
+      scope_id: scope,
+      rubric_version: rubric,
+      actor_id: reviewer.id,
+      dryRun: false,
+      includeExamples: true,
+    });
+    assert.ok(snapV2.snapshot_id);
+    await recordSnapshotBenchmarkPass(runtimePool, {
+      scope_id: scope,
+      snapshot_id: snapV2.snapshot_id,
+      manifest_hash: snapV2.manifest_hash,
+      benchmark_report_hash: createHash('sha256')
+        .update(`bench-v2:${snapV2.manifest_hash}`)
+        .digest('hex'),
+    });
+    const actV2 = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/snapshots/${snapV2.snapshot_id}/activate`,
+      { expected_parent_id: studentA.activeSnapshotId, manifest_hash: snapV2.manifest_hash },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(actV2.status, 200);
+
+    // 5) New student C in same scope gets graded with M4b and cites the approved example
+    const qC = await enqueueAssessmentRagRun(runtimePool, {
+      scope_id: scope,
+      attempt_id: studentC.attemptId,
+      enrollment_id: studentC.enrollmentId,
+      comparison_key: createHash('sha256').update(`comp:${studentC.attemptId}`).digest('hex'),
+      rubric_version: rubric,
+      arm: 'M4b',
+    });
+    assert.equal(qC.enqueued, true);
+    const claimedC = await claimNextAssessmentRagRun(runtimePool, scope, 60);
+    assert.ok(claimedC);
+    const doneC = await processClaimedAssessmentRagRun(runtimePool, claimedC, {
+      send: makeHealthyStubAdapter(),
+      retrievalTimeoutMs: 2000,
+      runTimeoutMs: 10_000,
+    });
+    assert.equal(doneC.status, 'complete');
+
+    await seedIndependentObservations({
+      attemptId: studentC.attemptId,
+      lessonId: studentC.lessonId,
+      teacherId: studentC.teacher.id,
+    });
+
+    const viewC = await teacherCClient.request(
+      'GET',
+      `/api/v1/lessons/${studentC.lessonId}/assessment-rag`,
+    );
+    assert.equal(viewC.status, 200);
+    const bodyC = objectBody(viewC.body);
+    assert.equal(bodyC.status, 'complete');
+    assert.equal(bodyC.arm, 'M4b');
+    const slotsC = bodyC.slots as Array<{
+      ratings: Array<{
+        task_id: string;
+        criterion: string;
+        guidance: Array<{ source_id: string; kind: string }>;
+        needs_review: boolean;
+      }>;
+    }>;
+    const cTask1Ta = slotsC[0]?.ratings.find(
+      (r) => r.task_id === 'task1' && r.criterion === 'task_achievement',
+    );
+    assert.ok(cTask1Ta);
+    assert.ok(
+      cTask1Ta.guidance.some(
+        (g) => g.source_id === approvedExampleSourceId && g.kind === 'example',
+      ),
+      'Student C must cite the newly approved example in the same scope',
+    );
+
+    // Verify same-student exclusion for A and cross-scope isolation for D
+    const chunksForA = await queryAuthorizedChunks(runtimePool, {
+      scope_id: scope,
+      snapshot_id: snapV2.snapshot_id,
+      rubric_version: rubric,
+      task_type: 'email_confirmation',
+      criterion: 'task_achievement',
+      requirement_tags: ['confirm_day', 'confirm_time'],
+      exclude_student_id: studentA.student.id,
+      exclude_attempt_id: studentA.attemptId,
+    });
+    assert.equal(
+      chunksForA.some((c) => c.source_id === approvedExampleSourceId),
+      false,
+      'Student A must never retrieve an example derived from their own submission',
+    );
+
+    const chunksForD = await queryAuthorizedChunks(runtimePool, {
+      scope_id: otherScope,
+      snapshot_id: studentD.activeSnapshotId,
+      rubric_version: rubric,
+      task_type: 'email_confirmation',
+      criterion: 'task_achievement',
+      requirement_tags: ['confirm_day', 'confirm_time'],
+      exclude_student_id: studentD.student.id,
+    });
+    assert.equal(
+      chunksForD.some((c) => c.source_id === approvedExampleSourceId),
+      false,
+      'Student D in another scope must never see examples from scope',
+    );
+
+    // 6) Revoke the approved example -> student C immediately stops seeing its citation
+    const revokeRes = await adminClient.request(
+      'POST',
+      `/api/v1/assessment-rag/sources/${approvedExampleSourceId}/revoke`,
+      { reason_code: 'closed_loop_revocation_drill' },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(revokeRes.status, 200);
+
+    const viewCAfterRevoke = await teacherCClient.request(
+      'GET',
+      `/api/v1/lessons/${studentC.lessonId}/assessment-rag`,
+    );
+    assert.equal(viewCAfterRevoke.status, 200);
+    const bodyCAfter = objectBody(viewCAfterRevoke.body);
+    assert.equal(bodyCAfter.status, 'stale');
+    const slotsCAfter = bodyCAfter.slots as Array<{
+      ratings: Array<{
+        task_id: string;
+        criterion: string;
+        guidance: Array<{ source_id: string }>;
+        needs_review: boolean;
+      }>;
+    }>;
+    const cTask1TaAfter = slotsCAfter[0]?.ratings.find(
+      (r) => r.task_id === 'task1' && r.criterion === 'task_achievement',
+    );
+    assert.ok(cTask1TaAfter);
+    assert.equal(cTask1TaAfter.guidance.length, 0);
+    assert.equal(cTask1TaAfter.needs_review, true);
+
+    // 7) Staged Rollback Step 1: disable examples (return to M4a rules-only) with a clean snapshot v3
+    ctx.config.env.ASSESSMENT_RAG_EXAMPLES = false;
+    const snapV3 = await buildFrozenSnapshot(runtimePool, {
+      scope_id: scope,
+      rubric_version: rubric,
+      actor_id: reviewer.id,
+      dryRun: false,
+      includeExamples: false,
+    });
+    assert.ok(snapV3.snapshot_id);
+    assert.equal(snapV3.includedSourceIds.includes(approvedExampleSourceId), false);
+    await recordSnapshotBenchmarkPass(runtimePool, {
+      scope_id: scope,
+      snapshot_id: snapV3.snapshot_id,
+      manifest_hash: snapV3.manifest_hash,
+      benchmark_report_hash: createHash('sha256')
+        .update(`bench-v3:${snapV3.manifest_hash}`)
+        .digest('hex'),
+    });
+    const actV3 = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/snapshots/${snapV3.snapshot_id}/activate`,
+      { expected_parent_id: snapV2.snapshot_id, manifest_hash: snapV3.manifest_hash },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(actV3.status, 200);
+
+    // Attempting to roll back to a parent snapshot that contains a revoked source MUST be rejected (409)
+    const badParentSnap = await buildFrozenSnapshot(runtimePool, {
+      scope_id: scope,
+      rubric_version: rubric,
+      actor_id: reviewer.id,
+      dryRun: false,
+      includeExamples: false,
+    });
+    assert.ok(badParentSnap.snapshot_id);
+    // Re-activating retired snapV2 (which includes revoked example) is refused
+    const reactivateRevoked = await reviewerClient.request(
+      'POST',
+      `/api/v1/assessment-rag/snapshots/${snapV2.snapshot_id}/activate`,
+      { expected_parent_id: snapV3.snapshot_id, manifest_hash: snapV2.manifest_hash },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(reactivateRevoked.status, 409);
+
+    // 8) Staged Rollback Step 2: turn RAG mode OFF -> return cleanly to M3 baseline with zero new AI calls
+    ctx.config.env.ASSESSMENT_RAG_MODE = 'off';
+    const offView = await teacherCClient.request(
+      'GET',
+      `/api/v1/lessons/${studentC.lessonId}/assessment-rag`,
+    );
+    assert.equal(offView.status, 404);
+    const offPv = await teacherCClient.request(
+      'GET',
+      `/api/v1/lessons/${studentC.lessonId}/placement-verification`,
+    );
+    assert.equal(offPv.status, 200);
+    assert.equal(objectBody(offPv.body).rag_preview_enabled, undefined);
+
+    let aiCallsWhileOff = 0;
+    const drainOff = await drainAssessmentRagBatch(runtimePool, ctx.config.env, async (req) => {
+      aiCallsWhileOff += 1;
+      return makeHealthyStubAdapter()(req);
+    });
+    assert.equal(drainOff.processed, 0);
+    assert.equal(aiCallsWhileOff, 0);
+
+    // Verify official legacy writing comparison, confirmed decision, and curriculum frameworks remain untouched
+    const officialAfter = (
+      await runtimePool.query<{ result: { score: number; rubric: string } }>(
+        `SELECT result FROM placement_writing_comparisons WHERE attempt_id = $1`,
+        [studentA.attemptId],
+      )
+    ).rows[0];
+    assert.equal(officialAfter?.result.score, 77);
+    assert.equal(officialAfter?.result.rubric, 'office-dual-v2');
+
+    const decisionAfter = (
+      await runtimePool.query<{
+        id: string;
+        status: string;
+        skill_profile: unknown;
+        recommendation: unknown;
+      }>(
+        `SELECT id, status, skill_profile, recommendation FROM placement_decisions WHERE attempt_id = $1`,
+        [studentA.attemptId],
+      )
+    ).rows[0];
+    assert.deepEqual(decisionAfter, decisionBefore);
+
+    const frameworksAfter = (
+      await runtimePool.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt FROM curriculum_frameworks`,
+      )
+    ).rows[0]?.cnt;
+    assert.equal(frameworksAfter, frameworksBefore);
+  } finally {
+    ctx.config.env.ASSESSMENT_RAG_MODE = prevMode;
+    ctx.config.env.ASSESSMENT_RAG_EXAMPLES = prevExamples;
     ctx.config.env.ASSESSMENT_RAG_SCOPE_ID = prevScope;
     ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = prevTeachers;
     ctx.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS = prevStudents;

@@ -7,3 +7,4 @@ export * from './run-key';
 export * from './rater';
 export * from './worker';
 export * from './api.schemas';
+export * from './benchmark';
