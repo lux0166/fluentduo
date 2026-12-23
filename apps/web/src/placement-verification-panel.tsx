@@ -131,7 +131,7 @@ function Advice({ data, lessonId }: { data: TeacherPlacement; lessonId: string }
         if (
           controller.signal.aborted ||
           !view ||
-          !('context' in view) ||
+          !teacherView(view) ||
           view.status !== data.status ||
           view.revision !== data.revision ||
           view.attempt_id !== data.attempt_id
