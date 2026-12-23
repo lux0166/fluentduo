@@ -319,6 +319,30 @@ test('use one verified primary score per criterion and keep feedback independent
     [];
   assert.equal(new Set(notes).size, 8);
   assert.ok(notes.every((n) => n.startsWith('Tự kiểm tra')));
+  const grounded = await gradePlacementWriting(input, channel, {
+    ...primary,
+    writing: {
+      ...primary.writing,
+      tasks: tasks.map((t) => ({
+        ...t,
+        points: t.points.map((p, i) => ({
+          ...p,
+          quote:
+            i === 0
+              ? 'We can hold the meeting next Thursday morning.'
+              : 'Text from a different response.',
+        })),
+      })),
+    },
+  });
+  assert.match(
+    grounded?.writing.tasks?.[0]?.criteria?.task_achievement.note_vi ?? '',
+    /Tự kiểm tra.*next Thursday morning/,
+  );
+  assert.doesNotMatch(
+    grounded?.writing.tasks?.[0]?.criteria?.coherence.note_vi ?? '',
+    /different response/,
+  );
   const valid = 'Bạn nêu rõ thời gian họp mới qua cụm “next Thursday morning”.';
   const partial = await gradePlacementWriting(
     input,
