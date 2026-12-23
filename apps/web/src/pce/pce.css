@@ -885,9 +885,13 @@
   gap: 0.6875rem;
 }
 
+.pce-skill-bars[data-points] {
+  --pce-value-width: 4rem;
+}
+
 .pce-bar-row {
   display: grid;
-  grid-template-columns: minmax(6.25rem, auto) minmax(0, 1fr) 2.5rem;
+  grid-template-columns: minmax(6.25rem, auto) minmax(0, 1fr) var(--pce-value-width, 2.5rem);
   align-items: center;
   gap: 0.625rem;
 }
@@ -2050,7 +2054,7 @@
   }
 
   .pce-bar-row {
-    grid-template-columns: minmax(5.25rem, auto) minmax(0, 1fr) 2.25rem;
+    grid-template-columns: minmax(5.25rem, auto) minmax(0, 1fr) var(--pce-value-width, 2.25rem);
     gap: 0.5rem;
   }
 

@@ -26,6 +26,10 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
   const report = data.comparison;
   if (!report) return null;
   const [a, b] = report.models;
+  const flat = report.models.filter(({ writing }) => {
+    const scores = writing?.tasks.flatMap((t) => t.points.map((p) => p.score));
+    return scores?.length === 8 && new Set(scores).size === 1;
+  });
   const flagged =
     report.rubric === 'office-dual-v2-primary'
       ? (a?.writing?.tasks ?? []).flatMap((task, i) => {
@@ -61,11 +65,17 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
           : ''}
         {report.rubric === 'office-dual-v2-primary'
           ? b?.model === 'poolside/laguna-xs-2.1'
-            ? 'Nemotron chấm bài. Poolside Laguna XS 2.1 chấm độc lập vì Qwen không phản hồi.'
+            ? 'Nemotron chấm bài. Poolside Laguna XS 2.1 chấm độc lập thay Qwen.'
             : b?.writing
               ? 'Nemotron chấm bài. Qwen chấm độc lập để giáo viên đối chiếu.'
               : 'Chưa nhận được điểm chấm độc lập.'
           : 'Điểm tham khảo. Quyết định của bạn không đổi điểm bài đã nộp.'}
+        {flat.length > 0 && (
+          <span className="mt-1 block font-medium text-foreground">
+            {flat.map((m) => raterName(m.model)).join(' và ')} cho cùng một mức điểm ở cả 8 lượt
+            chấm. Hãy đối chiếu từng dẫn chứng trước khi xác nhận.
+          </span>
+        )}
         {flagged.length > 0 && (
           <span className="mt-1 block font-medium text-foreground">{flagged.join(' ')}</span>
         )}

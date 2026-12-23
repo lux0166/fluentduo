@@ -4,6 +4,7 @@
   "private": true,
   "overrides": {
     "multer": "2.5.0",
+    "es-toolkit": "1.53.2",
     "cross-spawn": "7.1.2"
   },
   "workspaces": [

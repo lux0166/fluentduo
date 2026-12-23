@@ -314,6 +314,79 @@ test('use one verified primary score per criterion and keep feedback independent
   assert.equal(result?.writing.score, 78);
   assert.equal(result?.writing.tasks?.[1]?.criteria?.coherence.score, 80);
   assert.equal(result?.writing.tasks?.[0]?.score, 75);
+  const notes =
+    result?.writing.tasks?.flatMap((t) => Object.values(t.criteria ?? {}).map((x) => x.note_vi)) ??
+    [];
+  assert.equal(new Set(notes).size, 8);
+  assert.ok(notes.every((n) => n.startsWith('Tự kiểm tra')));
+  const grounded = await gradePlacementWriting(input, channel, {
+    ...primary,
+    writing: {
+      ...primary.writing,
+      tasks: tasks.map((t) => ({
+        ...t,
+        points: t.points.map((p, i) => ({
+          ...p,
+          quote:
+            i === 0
+              ? 'We can hold the meeting next Thursday morning.'
+              : 'Text from a different response.',
+        })),
+      })),
+    },
+  });
+  assert.match(
+    grounded?.writing.tasks?.[0]?.criteria?.task_achievement.note_vi ?? '',
+    /Tự kiểm tra.*next Thursday morning/,
+  );
+  assert.doesNotMatch(
+    grounded?.writing.tasks?.[0]?.criteria?.coherence.note_vi ?? '',
+    /different response/,
+  );
+  const valid = 'Bạn nêu rõ thời gian họp mới qua cụm “next Thursday morning”.';
+  const partial = await gradePlacementWriting(
+    input,
+    {
+      ...channel,
+      adapter: {
+        async generateStructuredJson() {
+          return {
+            model: models[0],
+            parsedContent: {
+              task1: {
+                task_achievement: valid,
+                coherence: valid,
+                lexical_resource: 'Great résumé here',
+                grammar_accuracy: 'Điểm của bạn là 90.',
+              },
+              task2: {
+                task_achievement: 'Thought được phát triển từ “next Thursday morning”.',
+                coherence: 'Bạn sắp xếp tốt ví dụ về bác sĩ.',
+                lexical_resource: 'Bạn dùng đúng từ “doctor”.',
+                grammar_accuracy: 'Bạn đặt cụm “Please confirm” ở đầu câu để đưa ra yêu cầu.',
+              },
+              corrections: [],
+            },
+          };
+        },
+      },
+    },
+    primary,
+  );
+  assert.equal(partial?.writing.score, 78);
+  const first = partial?.writing.tasks?.[0]?.criteria;
+  assert.equal(first?.task_achievement.note_vi, valid);
+  const second = partial?.writing.tasks?.[1]?.criteria;
+  assert.match(second?.grammar_accuracy.note_vi ?? '', /Please confirm/);
+  for (const c of [
+    second?.task_achievement,
+    second?.coherence,
+    second?.lexical_resource,
+    first?.coherence,
+    first?.lexical_resource,
+    first?.grammar_accuracy,
+  ])
+    assert.match(c?.note_vi ?? '', /^Tự kiểm tra/);
   for (const invalid of [
     { ...primary, model: models[1] },
     { ...primary, writing: { score: 99, tasks } },

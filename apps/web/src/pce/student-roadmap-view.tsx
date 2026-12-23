@@ -15,7 +15,7 @@ import {
 } from '../components/ai-typewriter-utils';
 import { Button } from '../components/ui/button';
 import { Separator } from '../components/ui/separator';
-import type { AiProfileSummary } from '../first-conversation-data';
+import type { AiProfileSummary, QuickCheckView } from '../first-conversation-data';
 import { PceCompetencyVisualizer } from './pce-competency-radar';
 
 export function sanitizeDisplayDashes(text: string): string {
@@ -43,6 +43,7 @@ import {
   sanitizePceDisplayText,
   stripModulePrefix,
   studentFrameworkStatusLabel,
+  type PceLearnerProfile,
   type PceLearningPackageView,
   type PcePackageItemView,
   type PceRoadmapResponse,
@@ -161,7 +162,34 @@ export function PceRadarModalContent({ roadmap }: { roadmap: PceRoadmapResponse 
   );
 }
 
+type AssessmentResult = NonNullable<NonNullable<QuickCheckView['session']>['ai_evaluation']>;
+
+// Stage 1 may precede grading. Use the current submission only on its results
+// page. Never mutate the shared roadmap or a teacher's approved curriculum.
+function assessmentProfile(
+  profile: PceLearnerProfile | null,
+  writing: AssessmentResult['writing'],
+): PceLearnerProfile {
+  const estimated = new Set(resolveEstimatedSkills(profile));
+  if (!profile?.skill_scores) {
+    for (const skill of ['reading', 'listening', 'speaking'] as const) estimated.add(skill);
+  }
+  const scores = { ...profile?.skill_scores };
+  const bands = { ...profile?.skill_cefr };
+  delete bands.writing;
+  if (writing.status === 'scored' && writing.score !== null) {
+    scores.writing = writing.score;
+    estimated.delete('writing');
+    if (writing.cefr) bands.writing = writing.cefr;
+  } else {
+    delete scores.writing;
+    estimated.add('writing');
+  }
+  return { ...profile, skill_scores: scores, skill_cefr: bands, estimated_skills: [...estimated] };
+}
+
 export function StudentRoadmapContent({
+  assessmentResult,
   roadmap,
   aiProfileSummary,
   variant = 'workspace',
@@ -179,6 +207,7 @@ export function StudentRoadmapContent({
 }: {
   roadmap: PceRoadmapResponse;
   aiProfileSummary?: AiProfileSummary | null | undefined;
+  assessmentResult?: AssessmentResult;
   variant?: 'proposal' | 'workspace' | 'bento' | 'assessment' | undefined;
   mode?: 'full' | 'lessons-only' | undefined;
   embedded?: boolean | undefined;
@@ -196,7 +225,12 @@ export function StudentRoadmapContent({
   const framework = roadmap.framework;
   if (!framework) return null;
 
-  const profile = extractFrameworkProfile(framework);
+  const result =
+    variant === 'assessment' && framework.assessment_mode === 'ai_unique'
+      ? assessmentResult
+      : undefined;
+  const savedProfile = extractFrameworkProfile(framework);
+  const profile = result ? assessmentProfile(savedProfile, result.writing) : savedProfile;
   const plan = extractFrameworkRoadmap(framework);
   const step = placementRoadmapStep(roadmap);
   const placementNote = step && (
@@ -464,7 +498,26 @@ export function StudentRoadmapContent({
             </div>
           </div>
 
+          {result &&
+            profile?.skill_scores?.reading !== undefined &&
+            !resolveEstimatedSkills(profile).has('reading') && (
+              <details className="text-sm leading-relaxed text-[color:var(--aw-muted)]">
+                <summary className="cursor-pointer font-medium text-foreground">
+                  Chỉ số Đọc tổng hợp
+                </summary>
+                <p className="mt-1">
+                  Tỷ lệ câu đúng chỉ tính phần đọc hiểu. Chỉ số Đọc trong hồ sơ gồm{' '}
+                  {result.skill_scores.cloze !== undefined &&
+                  result.skill_scores.reading_single !== undefined &&
+                  result.skill_scores.reading_double !== undefined
+                    ? '35% đọc văn bản đơn, 25% đọc văn bản kép, 20% điền từ và 20% ngữ pháp, từ vựng.'
+                    : '60% đọc hiểu và 40% ngữ pháp, từ vựng.'}
+                </p>
+              </details>
+            )}
           <PceCompetencyVisualizer
+            assessment={!!result}
+            writingPending={result?.writing.status === 'pending_ai_retry'}
             profile={profile}
             entryCefr={framework.entry_cefr}
             targetCefr={framework.target_cefr}

@@ -1,7 +1,7 @@
 import { VerifiedTeacherMatch } from './verified-teacher-match';
 import { VerifiedPlan } from './verified-plan';
 import { WritingComparison, writingActions } from './writing-comparison';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   IconCircleCheck,
   IconClock,
@@ -111,9 +111,48 @@ function ProgressTable({
   );
 }
 
-function Advice({ data }: { data: TeacherPlacement }) {
+function Advice({ data, lessonId }: { data: TeacherPlacement; lessonId: string }) {
+  const [fresh, setFresh] = useState<{
+    initial: TeacherPlacement;
+    reviews: TeacherPlacement['reviews'];
+  }>();
+  const reviews = (fresh?.initial === data ? fresh.reviews : data.reviews) ?? [];
+  const partial = skills.some(
+    (skill) => (reviews.find((r) => r.skill === skill)?.ratings.length ?? 0) < 2,
+  );
+  useEffect(() => {
+    if (!partial || data.status === 'confirmed') return;
+    const controller = new AbortController();
+    let timer: number;
+    let remaining = 10;
+    async function tick() {
+      try {
+        const view = await loadPlacement(lessonId, controller.signal);
+        if (
+          controller.signal.aborted ||
+          !view ||
+          !teacherView(view) ||
+          view.status !== data.status ||
+          view.revision !== data.revision ||
+          view.attempt_id !== data.attempt_id
+        )
+          return;
+        setFresh({ initial: data, reviews: view.reviews });
+        if (--remaining > 0) timer = window.setTimeout(tick, 5000);
+      } catch {
+        // Advisory refresh must never reset an unsaved observation.
+        return;
+      }
+    }
+    timer = window.setTimeout(tick, 5000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [data, lessonId, partial]);
+
   const rec = data.recommendation;
-  const reviews = data.reviews ?? [];
+
   const online = data.source === 'direct' ? undefined : data.online;
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-4">
@@ -140,6 +179,11 @@ function Advice({ data }: { data: TeacherPlacement }) {
       )}
       <div className="flex flex-col gap-2">
         <h4 className="m-0 text-sm font-semibold">Đánh giá chéo sau khi tự làm</h4>
+        {partial && data.status !== 'confirmed' && (
+          <p role="status" className="m-0 text-sm">
+            Chưa đủ kết quả chấm chéo. Nếu xác nhận ngay, các lượt chấm còn chờ sẽ dừng.
+          </p>
+        )}
         {!reviews.length ? (
           <p className="m-0 text-sm text-muted-foreground">
             Chưa có đánh giá AI. Giáo viên có thể dựa vào kết quả quan sát.
@@ -299,7 +343,17 @@ function ObservationForm({
   );
 }
 
-function TeacherForm({ data, busy, save }: { data: TeacherPlacement; busy: boolean; save: Save }) {
+function TeacherForm({
+  data,
+  busy,
+  save,
+  lessonId,
+}: {
+  lessonId: string;
+  data: TeacherPlacement;
+  busy: boolean;
+  save: Save;
+}) {
   const [selected, setSelected] = useState('');
   const [review, setReview] = useState<{ key: string; action: keyof typeof writingActions }>();
   const [rationale, setRationale] = useState('');
@@ -378,7 +432,7 @@ function TeacherForm({ data, busy, save }: { data: TeacherPlacement; busy: boole
       ) : (
         !blind && (
           <>
-            <Advice data={data} />
+            <Advice data={data} lessonId={lessonId} />
             <WritingComparison data={data} />
             {!confirmed && data.comparison && (
               <label className="flex flex-col gap-2 text-sm font-medium">
@@ -594,7 +648,7 @@ export function PlacementVerificationPanel({
       {teacher &&
         (verificationOpen || confirmed ? (
           <>
-            <TeacherForm data={teacher} busy={action.busy} save={save} />
+            <TeacherForm lessonId={lessonId} data={teacher} busy={action.busy} save={save} />
             {confirmed && enrollment && teacher.recommendation && (
               <VerifiedPlan key={teacher.attempt_id} data={teacher} enrollment={enrollment} />
             )}

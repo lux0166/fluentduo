@@ -88,6 +88,7 @@ async function classroom(
     missingRevision: false,
     more: false,
     conflict: false,
+    placementEnabled: true,
     requests: 0,
     posts: [] as Record<string, unknown>[],
     mode: 'agreement',
@@ -103,6 +104,16 @@ async function classroom(
     if (path === '/enrollments/' + enrollment) return reply(course);
     if (path === '/students/' + student) return reply({ id: student, display_name: 'Minh Anh' });
     if (path === '/lessons/' + lesson) return reply(row);
+    if (path === '/lessons/' + lesson + '/pce-packages')
+      return reply({
+        lesson_id: lesson,
+        enrollment_id: enrollment,
+        ...(state.placementEnabled ? { placement_enabled: true } : {}),
+        auto_release_remedial: false,
+        stage3_package: null,
+        stage4_package: null,
+        packages: [],
+      });
     if (path === '/lessons/' + lesson + '/placement-verification') {
       state.requests++;
       if (state.code !== 200) return reply({ code: 'NOT_FOUND' }, state.code);
@@ -314,7 +325,7 @@ test('trialCarryOver shows confirmed learner summary without teacher data and hi
   await expect(box).not.toContainText(
     /Nhận xét riêng|30\/30|Riêng tư|Đối chiếu lịch họp|Hai email|Monday/,
   );
-  await expect(box.getByRole('button')).toHaveCount(0);
+  await expect(box.getByRole('button')).toHaveText([/^Tìm giáo viên luyện (Đọc hiểu|Nói)$/]);
   await box.scrollIntoViewIfNeeded();
   await capture(page, 'learner-confirmed');
   state.code = 403;
@@ -377,4 +388,32 @@ test('lost access hides teacher data after a rejected save', async ({ page }) =>
   await expect.poll(() => state.posts.length).toBe(1);
   await expect(box).toHaveCount(0);
   await expect(page.getByText('The meeting has moved', { exact: false })).toHaveCount(0);
+});
+
+test('public build does not request a verification form without lesson access', async ({
+  page,
+}) => {
+  test.skip(process.env.PLACEMENT_TEST_BUILD === 'true', 'Public build only');
+  const { state, open } = await classroom(page, 'teacher');
+  state.placementEnabled = false;
+  const packages = page.waitForResponse((res) => res.url().endsWith('/pce-packages'));
+  await open();
+  await (await packages).finished();
+  await expect(panel(page)).toHaveCount(0);
+  expect(state.requests).toBe(0);
+});
+
+test('new reviews appear without losing an unsaved decision', async ({ page }) => {
+  const { state, open } = await classroom(page, 'teacher', 'direct');
+  state.revision = 2;
+  state.saved = skills.map((skill) => ({ skill, phase: 'independent' }));
+  state.mode = 'unavailable';
+  await open();
+  const box = panel(page);
+  await expect(box).toContainText('Chưa có đánh giá AI');
+  await box.getByLabel('Lý do quyết định').fill('Kiểm tra lại giờ họp.');
+  state.mode = 'disagreement';
+  await expect(box).toContainText('Hai AI bất đồng', { timeout: 12000 });
+  await expect(box.getByLabel('Lý do quyết định')).toHaveValue('Kiểm tra lại giờ họp.');
+  expect(state.posts).toHaveLength(0);
 });

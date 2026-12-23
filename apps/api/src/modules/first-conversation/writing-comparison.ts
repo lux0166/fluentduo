@@ -79,6 +79,7 @@ export async function reviewWriting(
   enabled: boolean,
   send: Writer,
   current: () => Promise<boolean>,
+  scope?: object,
 ) {
   if (data.tasks.some((t) => t.words < 15)) return { model: requested, writing: null };
   try {
@@ -87,6 +88,7 @@ export async function reviewWriting(
       enabled,
       (name) => writing(data, name, send),
       current,
+      scope,
     );
     return {
       model,
@@ -203,7 +205,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
       enabled && model !== a ? (model === b ? 18000 : 20000) : 98000,
     );
     if (ms <= 0) throw Error('Review expired');
-    if (prompt.schemaName === 'placement_sources_v1' && !(await current()))
+    if (prompt.schemaName !== 'placement_writing_v1' && !(await current()))
       throw Error('Review withdrawn');
     const adapter = new LiveOpenAiCompatibleAdapter(
       url,
@@ -231,7 +233,7 @@ export async function compareNext(sql: SqlClient, env: AppConfig['env']) {
         (previous.model === model || (i === 1 && previous.model === fallbackModel))
       )
         return previous;
-      return reviewWriting(data, model, enabled, send, current);
+      return reviewWriting(data, model, enabled, send, current, env);
     }),
   );
   const [left, right] = pair.map((r) => r.writing);

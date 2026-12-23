@@ -199,7 +199,7 @@ export class PlacementRatersService {
         `SELECT o.revision,l.enrollment_id,o.skill,(o.result->>'completed')::boolean completed,(o.result->>'correct')::int correct,
  (o.result->>'total')::int total,o.result->'missedRequired' missed
  FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
- WHERE o.attempt_id=$1 AND o.phase='independent' AND o.revision<=$2 AND l.status IN ('scheduled','completed')
+ WHERE o.attempt_id=$1 AND o.phase='independent' AND o.skill IN ('reading','speaking') AND o.revision<=$2 AND l.status IN ('scheduled','completed')
  AND NOT EXISTS(SELECT 1 FROM placement_observations c WHERE c.replaces_id=o.id)
  ORDER BY o.revision ${lock ? 'FOR SHARE OF l' : ''}`,
         [id, p.revision],
@@ -393,6 +393,7 @@ export class PlacementRatersService {
               const checked = await this.snapshot(this.db, id, phase, skill);
               return checked?.hash === snapshot.hash && checked.enrollment === snapshot.enrollment;
             },
+            this.config.env,
           );
           const result = output.parse(response.parsedContent);
           if (
@@ -488,19 +489,33 @@ export class PlacementRatersService {
  AND ((j.kind='rate_reading_before' AND p.revision=j.input_revision+1)
    OR (j.kind<>'rate_reading_before' AND j.input_revision=(
      SELECT MAX(o.revision) FROM placement_observations o JOIN lessons l ON l.id=o.lesson_id
-     WHERE o.attempt_id=p.id AND o.phase='independent' AND l.status IN ('scheduled','completed')
+     WHERE o.attempt_id=p.id AND o.phase='independent' AND o.skill IN ('reading','speaking') AND l.status IN ('scheduled','completed')
        AND NOT EXISTS(SELECT 1 FROM placement_observations c WHERE c.replaces_id=o.id))))
  AND NOT EXISTS(SELECT 1 FROM placement_decisions d WHERE d.attempt_id=p.id AND d.status='confirmed')
  AND j.tries<4 AND ((j.state IN ('pending','retryable') AND j.run_after<=now()) OR (j.state='running' AND j.lease_until<=now()))
  GROUP BY j.attempt_id,j.kind ORDER BY min(j.run_after) LIMIT 8`,
       [slots, publicPlacement(this.config.env) ? null : this.config.env.PLACEMENT_STUDENT_IDS],
     );
-    for (const job of jobs.rows)
-      await this.run(
-        job.attempt_id,
-        job.kind.endsWith('before') ? 'before' : 'after',
-        job.kind.includes('speaking') ? 'speaking' : 'reading',
+    // Only pair the two post-observation skills of one learner. Each slot still
+    // has its own lease, consent check and final snapshot check.
+    const pending = new Set(jobs.rows);
+    for (const job of pending) {
+      const before = job.kind.endsWith('before');
+      if (before) {
+        await this.run(job.attempt_id, 'before', 'reading');
+        continue;
+      }
+      const pair = [...pending].filter(
+        (j) => j.attempt_id === job.attempt_id && !j.kind.endsWith('before'),
       );
+      for (const sibling of pair) pending.delete(sibling);
+      const results = await Promise.allSettled(
+        pair.map((j) =>
+          this.run(j.attempt_id, 'after', j.kind.includes('speaking') ? 'speaking' : 'reading'),
+        ),
+      );
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
+    }
   }
 
   async review(sql: SqlClient, id: string, revision: number) {

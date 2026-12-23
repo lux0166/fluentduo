@@ -1,3 +1,7 @@
+import {
+  withRaterFallback,
+  fallbackModel,
+} from '../../apps/api/src/modules/first-conversation/placement-fallback';
 import { parseOpenAiSsePayload } from '../../apps/api/src/modules/ai/infrastructure/ai-provider';
 import { prepareSubmitted } from '../../apps/api/src/modules/first-conversation/dual-writing.policy';
 import {
@@ -347,5 +351,77 @@ test('no alternate rater after withdrawal, opt-out, primary failure, or a mismat
     );
     assert.deepEqual(seen, mode === 'both-down' ? [first, 'poolside/laguna-xs-2.1'] : [first]);
     assert.equal(answer.writing?.score ?? null, mode === 'healthy' ? 80 : null);
+  }
+});
+
+test('a timeout cools only this secondary, rechecks eligibility, and admits one recovery probe', async () => {
+  const scope = {};
+  const calls: string[] = [];
+  let now = 0;
+  const run = (allowed = true, key = scope) =>
+    withRaterFallback(
+      models[1],
+      true,
+      async (name) => {
+        calls.push(name);
+        if (name === models[1] && !now)
+          throw new AiProviderException('AI_PROVIDER_TIMEOUT', 'timeout', true);
+        return 1;
+      },
+      async () => allowed,
+      key,
+      () => now,
+    );
+  assert.equal((await run()).model, fallbackModel);
+  await assert.rejects(run(false));
+  assert.equal((await run()).model, fallbackModel);
+  assert.deepEqual(calls, [models[1], fallbackModel, fallbackModel]);
+  now = 1;
+  assert.equal((await run(true, {})).model, models[1]);
+  now = 301000;
+  const pair = await Promise.all([run(), run()]);
+  assert.deepEqual(
+    pair.map((x) => x.model),
+    [models[1], fallbackModel],
+  );
+  assert.equal((await run()).model, models[1]);
+});
+
+test('an unsupported all-zero task is checked once in isolation, without seeing the other grade', async () => {
+  const input = prepare(
+    {
+      ...raw,
+      drafts: {
+        task1: raw.drafts.task1.replace('test@example.invalid', 'the office'),
+        task2:
+          'Our product team reviews each order thoroughly. We use a checklist to find missing information. It helps everyone work more efficiently. As a result we can dispatch orders before the deadline. '.repeat(
+            3,
+          ),
+      },
+    },
+    allowed,
+  );
+  const empty = result(0).task2;
+  for (const point of Object.values(empty)) point.source = 0;
+  for (const mode of ['invalid', 'zero', 'valid', 'wrong-model']) {
+    let count = 0;
+    const rated = writing(input, models[0], async (model, prompt) => {
+      count++;
+      if (count === 1) return { model, parsedContent: { task1: result(65).task1, task2: empty } };
+      assert.equal(prompt.schemaName, 'placement_single_writing_v1');
+      assert.doesNotMatch(prompt.user, /task1|Friday|score|example.invalid/);
+      assert.match(prompt.user, /product team/);
+      return {
+        model: mode === 'wrong-model' ? models[1] : model,
+        parsedContent: mode === 'invalid' ? empty : result(mode === 'zero' ? 0 : 80).task2,
+      };
+    });
+    if (mode === 'invalid' || mode === 'wrong-model') await assert.rejects(rated);
+    else {
+      const report = await rated;
+      assert.equal(report.tasks[0]?.score, 65);
+      assert.equal(report.tasks[1]?.score, mode === 'zero' ? 0 : 80);
+    }
+    assert.equal(count, 2);
   }
 });

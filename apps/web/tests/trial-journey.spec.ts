@@ -2337,7 +2337,9 @@ test('studentCanBookDirect with provisional roadmap keeps trial and paid routes 
   if (process.env.PLACEMENT_TEST_BUILD === 'true') await expect(guidance).toBeVisible();
   else await expect(guidance).toHaveCount(0);
   const link = page.getByRole('link', { name: 'Xem gói & học phí' });
-  await expect(link).toHaveAttribute('href', /khoa-hoc\?goi=/);
+  await expect(link).toHaveAttribute('href', `/student/de-xuat/khoa-hoc?goi=${paidCourseId}`);
   await link.click();
-  await expect(page).toHaveURL(new RegExp('goi=' + paidCourseId));
+  // The catalog consumes the query parameter as soon as it opens the package.
+  await expect(page).toHaveURL(/\/student\/de-xuat\/khoa-hoc$/);
+  await expect(page.getByRole('dialog').getByText(/Tiếng Anh Công Việc A2 → B1/)).toBeVisible();
 });
