@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -17,6 +17,13 @@ import {
   isPlacementCefrLevel,
   type PlacementCefrLevel,
 } from './curriculum-recommendation';
+import {
+  dateKeyInTimezone,
+  fullDayInTimezone,
+  getUserTimezone,
+  timeLabelInTimezone,
+  timezoneDisplayLabel,
+} from './dates';
 import { formatTrialBookingPolicySummary, usePlatformPolicy } from './platform-policy';
 import { PublicCatalogFooter, renderNoWrapOneOnOne } from './public-catalog';
 import { PublicPage } from './public-page';
@@ -43,9 +50,25 @@ const CEFR_FILTER_OPTIONS: readonly { value: '' | PlacementCefrLevel; label: str
   { value: 'C2', label: 'C2 · Thành thạo' },
 ];
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseSelectedTrialSlot(rawSlot: string | null): string | null {
+  const trimmed = rawSlot?.trim() ?? '';
+  if (!trimmed) return null;
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) return null;
+  return new Date(parsed).toISOString();
+}
+
 export function TrialLessonPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [goalFilter, setGoalFilter] = useState<'' | TrialTrackId>('');
   const [cefrFilter, setCefrFilter] = useState<'' | PlacementCefrLevel>('');
+  const viewerTimezone = getUserTimezone();
+
+  const rawTeacherParam = searchParams.get('teacher')?.trim() ?? '';
+  const selectedTeacherId = UUID_RE.test(rawTeacherParam) ? rawTeacherParam : '';
+  const selectedSlotIso = parseSelectedTrialSlot(searchParams.get('slot'));
 
   useEffect(() => {
     document.title = 'Học thử 1–1 miễn phí · FluentDuo';
@@ -54,6 +77,24 @@ export function TrialLessonPage() {
 
   const policyLoad = usePlatformPolicy();
   const policy = policyLoad.result.state === 'ready' ? policyLoad.result.data : undefined;
+
+  const selectedTeacherLoad = useLoad(
+    selectedTeacherId ? `public-trial:teacher:${selectedTeacherId}` : '',
+    async (signal) => {
+      if (!selectedTeacherId) return null;
+      try {
+        return await request<Output<'/api/v1/public/teachers/{id}'>>(
+          `/public/teachers/${selectedTeacherId}`,
+          { signal },
+        );
+      } catch (caught) {
+        if (signal.aborted) throw caught;
+        return null;
+      }
+    },
+  );
+  const selectedTeacher =
+    selectedTeacherLoad.result.state === 'ready' ? selectedTeacherLoad.result.data : null;
 
   const coursesLoad = useLoad('public-trial:courses', (signal) =>
     request<Output<'/api/v1/public/courses'>>('/public/courses?is_trial_eligible=true&limit=50', {
@@ -85,7 +126,27 @@ export function TrialLessonPage() {
     [courses, cefrFilter, goalFilter],
   );
 
-  const registerHref = goalFilter ? `/dang-ky?goal=${goalFilter}` : '/dang-ky';
+  const registerHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (goalFilter) params.set('goal', goalFilter);
+    if (selectedTeacherId) params.set('teacher', selectedTeacherId);
+    if (selectedSlotIso) params.set('slot', selectedSlotIso);
+    const qs = params.toString();
+    return qs ? `/dang-ky?${qs}` : '/dang-ky';
+  }, [goalFilter, selectedSlotIso, selectedTeacherId]);
+
+  const selectedSlotSummary = useMemo(() => {
+    if (!selectedSlotIso) return null;
+    const dayKey = dateKeyInTimezone(selectedSlotIso, viewerTimezone);
+    return `${timeLabelInTimezone(selectedSlotIso, viewerTimezone)} · ${fullDayInTimezone(dayKey, viewerTimezone)} (${timezoneDisplayLabel(viewerTimezone)})`;
+  }, [selectedSlotIso, viewerTimezone]);
+
+  const clearSelection = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('teacher');
+    next.delete('slot');
+    setSearchParams(next, { replace: true });
+  };
 
   return (
     <PublicPage
@@ -113,6 +174,31 @@ export function TrialLessonPage() {
             'Đăng ký tài khoản, hoàn thành bài đánh giá năng lực đầu vào trực tuyến và đặt 1 buổi học thử 1–1 miễn phí (0 ₫) cùng giáo viên.',
           )}
         </p>
+        {(selectedTeacher || selectedSlotSummary) && (
+          <div
+            data-testid="trial-selected-context"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--lp-action)]/30 bg-[var(--lp-action)]/5 px-4 py-3 text-sm text-[var(--lp-text)]"
+          >
+            <div className="flex flex-col gap-0.5">
+              <strong className="font-semibold">
+                {selectedTeacher
+                  ? `Giáo viên đã chọn: ${selectedTeacher.display_name}`
+                  : 'Khung giờ học thử đã chọn'}
+              </strong>
+              {selectedSlotSummary && (
+                <span className="text-xs text-[var(--lp-text-muted)] tabular-nums">
+                  Khung giờ dự kiến: {selectedSlotSummary}
+                </span>
+              )}
+              <span className="text-xs text-[var(--lp-text-muted)]">
+                Đăng ký tài khoản hoặc đăng nhập để giữ khung giờ học thử 1–1 miễn phí 0 ₫.
+              </span>
+            </div>
+            <button type="button" onClick={clearSelection} className="journey-text-link text-xs">
+              Đổi lựa chọn
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <Link className="journey-button button-primary" to={registerHref}>
             Đăng ký nhận buổi học thử

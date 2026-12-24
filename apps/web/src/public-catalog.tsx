@@ -102,6 +102,21 @@ export function isFreeTrialCourse(
   return course.is_trial_eligible && course.price_vnd === 0;
 }
 
+export function courseTrialBadgeLabel(
+  course: Pick<PublicCourse, 'code' | 'price_vnd' | 'is_trial_eligible'>,
+): string | null {
+  if (!course.is_trial_eligible) return null;
+  return isFreeTrialCourse(course) ? 'Học thử miễn phí' : 'Có học thử 1 buổi';
+}
+
+export function buildTrialBookingHref(teacherId?: string, slotStartsAt?: string): string {
+  const params = new URLSearchParams();
+  if (teacherId?.trim()) params.set('teacher', teacherId.trim());
+  if (slotStartsAt?.trim()) params.set('slot', slotStartsAt.trim());
+  const qs = params.toString();
+  return qs ? `/hoc-thu?${qs}` : '/hoc-thu';
+}
+
 const CEFR_OPTIONS = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -129,9 +144,11 @@ export function PublicCatalogFooter() {
         <Link to="/hoc-thu">Học thử</Link>
         <Link to="/khoa-hoc">Khóa học</Link>
         <Link to="/giao-vien">Giáo viên</Link>
+        <Link to="/tra-cuu-chung-chi">Tra cứu chứng chỉ</Link>
         <Link to="/dieu-khoan">Điều khoản sử dụng</Link>
         <Link to="/chinh-sach-bao-mat">Chính sách bảo mật</Link>
         <Link to="/chinh-sach-hoan-huy">Chính sách hoàn hủy</Link>
+        <a href="/photo-credits.html">Nguồn ảnh và giấy phép</a>
         <Link to="/dang-ky">Đăng ký học</Link>
         <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
       </nav>
@@ -254,7 +271,9 @@ export function PublicCoursesPage() {
                       </span>
                     )}
                     {course.is_trial_eligible && (
-                      <span className="catalog-badge catalog-badge-accent">Học thử</span>
+                      <span className="catalog-badge catalog-badge-accent">
+                        {courseTrialBadgeLabel(course)}
+                      </span>
                     )}
                   </div>
                   <h2 className="catalog-card-title">{renderNoWrapOneOnOne(course.title)}</h2>
@@ -671,9 +690,13 @@ export function PublicTeachersPage() {
                     {activePreviewDay && (
                       <div className="teacher-preview-slots">
                         {activePreviewDay.slots.slice(0, 12).map((slot) => (
-                          <span key={slot.starts_at} className="teacher-preview-slot-chip">
+                          <Link
+                            key={slot.starts_at}
+                            to={buildTrialBookingHref(activeTeacher.id, slot.starts_at)}
+                            className="teacher-preview-slot-chip no-underline hover:border-[var(--lp-action)] hover:text-[var(--lp-action)]"
+                          >
                             {timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}
-                          </span>
+                          </Link>
                         ))}
                       </div>
                     )}
@@ -686,7 +709,10 @@ export function PublicTeachersPage() {
               </div>
 
               <div className="teacher-preview-actions">
-                <Link className="journey-button button-primary" to="/hoc-thu">
+                <Link
+                  className="journey-button button-primary"
+                  to={buildTrialBookingHref(activeTeacher.id)}
+                >
                   Đặt buổi học thử 0 ₫
                   <IconArrowRight size={16} aria-hidden="true" />
                 </Link>
@@ -1080,7 +1106,7 @@ export function PublicTeacherDetailPage() {
                               {visibleSlots.map((slot) => (
                                 <Link
                                   key={slot.starts_at}
-                                  to="/hoc-thu"
+                                  to={buildTrialBookingHref(teacher.id, slot.starts_at)}
                                   className="teacher-schedule-slot"
                                   title={`${dayLabel} · ${timeRangeInTimezone(slot.starts_at, slot.ends_at, viewerTimezone)}`}
                                 >
@@ -1260,7 +1286,10 @@ export function PublicTeacherDetailPage() {
                 Đăng ký học
                 <IconArrowRight size={16} aria-hidden="true" />
               </Link>
-              <Link className="journey-button button-outline" to="/hoc-thu">
+              <Link
+                className="journey-button button-outline"
+                to={buildTrialBookingHref(teacher.id)}
+              >
                 Đặt buổi học thử 0 ₫
               </Link>
             </div>

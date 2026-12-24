@@ -5432,6 +5432,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lessons/{id}/assessment-rag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AssessmentRagController_getLessonRag"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lessons/{id}/assessment-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AssessmentRagController_recordFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessment-rag/examples/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AssessmentRagController_reviewExample"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessment-rag/snapshots/{id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AssessmentRagController_activateSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessment-rag/sources/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AssessmentRagController_revokeSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/dashboard": {
         parameters: {
             query?: never;
@@ -43862,6 +43942,7 @@ export interface operations {
                         };
                         /** @enum {string} */
                         writing_action?: "accept" | "recheck" | "defer";
+                        rag_preview_enabled?: boolean;
                         reviews?: {
                             /** @enum {string} */
                             skill: "reading" | "speaking" | "listening";
@@ -44122,6 +44203,312 @@ export interface operations {
                                 };
                             };
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AssessmentRagController_getLessonRag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        run_id: string | null;
+                        /** @enum {string} */
+                        status: "none" | "queued" | "running" | "complete" | "partial" | "stale" | "cancelled" | "failed";
+                        /** @enum {string|null} */
+                        arm: "M3" | "M4a" | "M4b" | null;
+                        /** Format: uuid */
+                        snapshot_id: string | null;
+                        manifest_hash: string | null;
+                        prompt_version: string | null;
+                        comparison_key: string | null;
+                        evidence_version: number;
+                        decision_confirmed: boolean;
+                        can_submit_feedback: boolean;
+                        slots: {
+                            /** @enum {string} */
+                            slot: "A" | "B";
+                            actual_model: string;
+                            ratings: {
+                                /** @enum {string} */
+                                task_id: "task1" | "task2";
+                                /** @enum {string} */
+                                criterion: "task_achievement" | "coherence" | "lexical_resource" | "grammar_accuracy";
+                                score: number | null;
+                                /** @enum {string} */
+                                evidence_kind: "cited" | "missing_requirement" | "abstain";
+                                quotes: string[];
+                                guidance: {
+                                    /** Format: uuid */
+                                    chunk_id: string;
+                                    /** Format: uuid */
+                                    source_id: string;
+                                    source_key: string;
+                                    version: number;
+                                    /** @enum {string} */
+                                    kind: "rule" | "example";
+                                    body: string;
+                                }[];
+                                reason: string;
+                                /** @enum {string|null} */
+                                abstain_code: "insufficient_source" | "conflicting_rules" | "invalid_citation" | "model_abstain" | "schema_invalid" | "model_mismatch" | "budget_exceeded" | "provider_error" | null;
+                                needs_review: boolean;
+                            }[];
+                        }[];
+                        feedback: {
+                            /** Format: uuid */
+                            feedback_id: string;
+                            /** @enum {string} */
+                            task_id: "task1" | "task2";
+                            /** @enum {string} */
+                            criterion: "task_achievement" | "coherence" | "lexical_resource" | "grammar_accuracy";
+                            teacher_score: number;
+                            error_tag: string;
+                            rationale: string;
+                            revision: number;
+                            /** @enum {string} */
+                            state: "recorded" | "blocked" | "superseded" | "revoked";
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AssessmentRagController_recordFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    evidence_version: number;
+                    comparison_key: string;
+                    /** @enum {string} */
+                    task_id: "task1" | "task2";
+                    /** @enum {string} */
+                    criterion: "task_achievement" | "coherence" | "lexical_resource" | "grammar_accuracy";
+                    teacher_score: number;
+                    error_tag: string;
+                    rationale: string;
+                    expected_revision: number;
+                    reuse_permission_version?: number | null;
+                    sanitized_example?: string;
+                    rationale_public?: string;
+                    /** Format: uuid */
+                    rule_source_id?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        feedback_id: string;
+                        revision: number;
+                        /** @enum {string} */
+                        state: "recorded" | "blocked" | "superseded" | "revoked";
+                        /** Format: uuid */
+                        example_review_id: string | null;
+                        /** @enum {string|null} */
+                        example_verdict: "pending" | "approved" | "rejected" | "blocked" | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AssessmentRagController_reviewExample: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                    /** @enum {string} */
+                    verdict: "approved" | "rejected";
+                    reason_code: string;
+                    sanitized_example: string;
+                    rationale_public?: string;
+                    /** Format: uuid */
+                    rule_id: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        review_id: string;
+                        /** @enum {string} */
+                        verdict: "approved" | "rejected";
+                        revision: number;
+                        /** Format: uuid */
+                        published_source_id: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AssessmentRagController_activateSnapshot: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    expected_parent_id: string | null;
+                    manifest_hash: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        snapshot_id: string;
+                        /** Format: uuid */
+                        retired_snapshot_id: string | null;
+                        manifest_hash: string;
+                        /** @enum {string} */
+                        status: "active";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    AssessmentRagController_revokeSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason_code: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        source_id: string;
+                        already_revoked: boolean;
+                        invalidated_runs: number;
                     };
                 };
             };

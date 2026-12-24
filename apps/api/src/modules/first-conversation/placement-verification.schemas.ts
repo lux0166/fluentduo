@@ -89,6 +89,7 @@ export const verificationOutput = z.union([
     recommendation: recommendationSchema.optional(),
     comparison: comparisonSchema.optional(),
     writing_action: z.enum(['accept', 'recheck', 'defer']).optional(),
+    rag_preview_enabled: z.boolean().optional(),
     reviews: z
       .array(
         z.strictObject({

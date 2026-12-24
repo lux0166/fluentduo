@@ -433,7 +433,7 @@ function TeacherForm({
         !blind && (
           <>
             <Advice data={data} lessonId={lessonId} />
-            <WritingComparison data={data} />
+            <WritingComparison data={data} lessonId={lessonId} />
             {!confirmed && data.comparison && (
               <label className="flex flex-col gap-2 text-sm font-medium">
                 Hướng xử lý bài Viết

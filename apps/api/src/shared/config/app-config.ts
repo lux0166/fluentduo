@@ -297,6 +297,22 @@ const envSchema = z
     PLACEMENT_RATER_B_KEY: emptyToUndefined(z.string().min(8).optional()),
     PLACEMENT_STUDENT_IDS: studentIds,
     PLACEMENT_CHALLENGE_STUDENT_IDS: studentIds,
+    ASSESSMENT_RAG_MODE: z.enum(['off', 'replay', 'qa_shadow', 'teacher_preview']).default('off'),
+    ASSESSMENT_RAG_EXAMPLES: booleanEnv('false'),
+    ASSESSMENT_RAG_SCOPE_ID: z.string().trim().min(1).max(64).default('qa'),
+    ASSESSMENT_RAG_SOURCE_VERSION: emptyToUndefined(z.string().trim().min(1).max(64).optional()),
+    ASSESSMENT_RAG_QA_TEACHER_IDS: studentIds,
+    ASSESSMENT_RAG_QA_STUDENT_IDS: studentIds,
+    ASSESSMENT_RAG_REVIEWER_IDS: studentIds,
+    ASSESSMENT_RAG_RETRIEVAL_TIMEOUT_MS: z.coerce.number().int().min(50).max(5000).default(300),
+    ASSESSMENT_RAG_RUN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(60000),
+    ASSESSMENT_RAG_MAX_RUNS_PER_BATCH: z.coerce.number().int().min(1).max(500).default(20),
+    ASSESSMENT_RAG_MAX_TOKENS_PER_BATCH: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(2000000)
+      .default(100000),
     FIRST_PURCHASE_COURSE_ID: emptyToUndefined(z.uuid().optional()),
     SIGNUP_EMAIL_TRANSPORT: z.enum(['disabled', 'resend', 'local']).default('disabled'),
     SIGNUP_EMAIL_FROM: emptyToUndefined(z.email().max(254).optional()),
@@ -846,6 +862,14 @@ export class AppConfig {
       throw new Error('Invalid invited placement configuration');
     if (result.data.PLACEMENT_PUBLIC_ENABLED && !publicPlacement(result.data))
       throw new Error('Invalid public placement configuration');
+    if (
+      result.data.NODE_ENV === 'production' &&
+      (result.data.ASSESSMENT_RAG_MODE === 'qa_shadow' ||
+        result.data.ASSESSMENT_RAG_MODE === 'teacher_preview') &&
+      (!result.data.ASSESSMENT_RAG_QA_STUDENT_IDS.length ||
+        !result.data.ASSESSMENT_RAG_QA_TEACHER_IDS.length)
+    )
+      throw new Error('Assessment RAG QA modes require explicit student and teacher allowlists');
     this.env = result.data;
   }
 }

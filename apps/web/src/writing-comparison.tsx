@@ -1,4 +1,5 @@
 import type { TeacherPlacement } from './pce/pce-data';
+import { AssessmentRagPanel } from './assessment-rag-panel';
 const criteria = {
   task_achievement: 'Đáp ứng yêu cầu',
   coherence: 'Mạch lạc',
@@ -22,9 +23,26 @@ function raterName(model?: string) {
       return model ?? '—';
   }
 }
-export function WritingComparison({ data }: { data: TeacherPlacement }) {
+export function WritingComparison({
+  data,
+  lessonId,
+}: {
+  data: TeacherPlacement;
+  lessonId?: string;
+}) {
   const report = data.comparison;
-  if (!report) return null;
+  const ragEnabled = Boolean(lessonId && data.rag_preview_enabled);
+  if (!report && !ragEnabled) return null;
+  if (!report) {
+    return (
+      <section
+        className="flex min-w-0 flex-col gap-2 border-t border-border pt-4"
+        aria-label="Chấm chéo bài Viết"
+      >
+        {lessonId && <AssessmentRagPanel key={lessonId} lessonId={lessonId} />}
+      </section>
+    );
+  }
   const [a, b] = report.models;
   const flat = report.models.filter(({ writing }) => {
     const scores = writing?.tasks.flatMap((t) => t.points.map((p) => p.score));
@@ -117,6 +135,9 @@ export function WritingComparison({ data }: { data: TeacherPlacement }) {
         <p>
           Giáo viên đã chọn <strong>{writingActions[data.writing_action]}</strong>
         </p>
+      )}
+      {lessonId && data.rag_preview_enabled && (
+        <AssessmentRagPanel key={lessonId} lessonId={lessonId} />
       )}
     </section>
   );
