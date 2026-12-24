@@ -14,11 +14,11 @@
 
 Đăng nhập trực tiếp tại [https://www.fluentduo.tech/dang-nhap](https://www.fluentduo.tech/dang-nhap):
 
-| Vai trò                 | Email                         | Mật khẩu           | Ghi chú                                                          |
-| ----------------------- | ----------------------------- | ------------------ | ---------------------------------------------------------------- |
-| Giáo viên (`teacher`)   | `teacher.test@fluentduo.tech` | `TeacherTest@2026` | Có sẵn hồ sơ giáo viên, lịch rảnh và học viên mẫu                |
-| Học viên (`student`)    | `student.test@fluentduo.tech` | `StudentTest@2026` | Đã ghi danh khóa mẫu với 8 buổi học khả dụng và lộ trình học     |
-| Quản trị viên (`admin`) | `admin.test@fluentduo.tech`   | `AdminTest@2026`   | Quyền quản trị đầy đủ (nên khóa hoặc hạ quyền sau khi chấm xong) |
+| Vai trò                 | Email                         | Mật khẩu            | Ghi chú                                                        |
+| ----------------------- | ----------------------------- | ------------------- | -------------------------------------------------------------- |
+| Giáo viên (`teacher`)   | `teacher.test@fluentduo.tech` | `TeacherTest@2026`  | Có sẵn hồ sơ giáo viên, lịch rảnh và học viên mẫu              |
+| Học viên (`student`)    | `student.test@fluentduo.tech` | `StudentTest@2026`  | Đã ghi danh khóa mẫu với 8 buổi học khả dụng và lộ trình học   |
+| Quản trị viên (`admin`) | _(Cấp riêng cho hội đồng)_    | _(Không công khai)_ | Tài khoản toàn quyền production không lưu dạng bản rõ trên Git |
 
 ---
 
@@ -43,7 +43,7 @@ Hệ thống hỗ trợ trọn vẹn quy trình đào tạo và vận hành th�
 - **Backend (`@fluentduo/api`)**: NestJS `12.2.0` (`@nestjs/platform-express`), `@nestjs/swagger` `12.0.3`, Zod `4.6.7`, `pg` `8.23.1`, Argon2 `0.45.1`, Helmet `8.3.0`, `cookie-parser` `1.4.7`, `multer` `2.5.0`, `ts-fsrs`.
 - **Frontend (`@fluentduo/web`)**: React `19.3.1`, Vite `8.3.7`, React Router `8.5.1`, Tailwind CSS `4.3.5`, Radix UI (`radix-ui` / `@radix-ui/*`), TanStack Table `9.3.1`, `@dnd-kit/*`, Recharts `3.8.0`, Sonner `2.0.8`, Tabler Icons `3.51.0`, `cmdk`, font `Be Vietnam Pro` & `Inter`.
 - **Contracts (`@fluentduo/contracts`)**: TypeScript types sinh từ OpenAPI (`openapi-typescript` `7.13.0`, `@apidevtools/swagger-parser` `13.1.0`).
-- **Cơ sở dữ liệu & Lưu trữ**: PostgreSQL `17.11` (73 SQL migration trong `database/migrations/`, tách biệt role `app_runtime` và `app_migrator`), Cloudflare R2 tương thích S3 (tùy chọn, hỗ trợ chế độ `disabled` / `local` / `r2`).
+- **Cơ sở dữ liệu & Lưu trữ**: PostgreSQL `17.11` (100 SQL migration trong `database/migrations/`, tách biệt role `app_runtime` và `app_migrator`), Cloudflare R2 tương thích S3 (tùy chọn, hỗ trợ chế độ `disabled` / `local` / `r2`).
 - **Hạ tầng, Bảo mật & Kiểm thử**: Docker (`apps/api/Dockerfile`, `infra/compose/local.yml`), Caddy 2 (`infra/caddy/Caddyfile.local` làm reverse proxy HTTPS cục bộ), ESLint `10.15.0`, Prettier `3.9.10`, Node test runner + `tsx` `4.23.15`, Playwright `1.65.0`, Gitleaks.
 - **Tích hợp mở rộng (có chế độ `fixture`/`sandbox` chạy offline khi phát triển)**: VietQR / SePay webhook, lớp học WebRTC (LiveKit / Daily), Google Meet / Google Calendar, nhà cung cấp AI (OpenAI-compatible / Gemini TTS), Resend email, Web Push VAPID.
 
@@ -85,6 +85,22 @@ Hệ thống hỗ trợ trọn vẹn quy trình đào tạo và vận hành th�
 - Duyệt hồ sơ tuyển sinh giáo viên, điều phối giáo viên dạy thay (`substitutes`), giải quyết khiếu nại (`disputes`) và phiếu hỗ trợ.
 - Quản lý đơn thanh toán, đối soát webhook, hoàn tiền, mã ưu đãi (voucher) và bảng lương.
 - Quản lý ngân hàng đề luyện tập, cấu hình AI và tham số hệ thống, gửi thông báo hàng loạt (`broadcasts`), hộp thư email (`outbox`), nhắn tin nội bộ và thông báo thời gian thực (SSE + Web Push).
+
+### 6. Phân hệ RAG đối chiếu căn cứ chấm bài viết đầu vào (QA Preview)
+
+- **Kiến trúc truy xuất tất định**: Sử dụng Structured Metadata + Lexical Retrieval (`apps/api/src/modules/first-conversation/rag/retrieve.ts`) trên bản chụp tri thức đóng băng (`snapshot`) theo từng `rubric_version`, đảm bảo truy xuất lặp lại được, lọc prompt injection và ghi rõ lý do loại nguồn (`revoked`, `scope_mismatch`, `not_approved`).
+- **Quản trị nguồn & an toàn dữ liệu**: Ví dụ mẫu phải qua quy trình duyệt tách biệt 2 người (`reviewer_id ≠ author_id`), hỗ trợ thu hồi nguồn tức thời (`POST /api/v1/assessment-rag/sources/:id/revoke`) làm mất hiệu lực điểm liên quan thay vì giữ lại điểm dựa trên căn cứ đã hủy.
+- **Giao diện thẩm định cho giáo viên**: Ma trận hiệu chuẩn 4 tiêu chí (`TA`, `CC`, `LR`, `GRA`) × 2 bài viết kèm ngăn trượt chi tiết 3 lớp căn cứ (Câu trong bài, Hướng dẫn chấm, Lý do hai mô hình độc lập) và biểu mẫu nhận xét QA có khóa lạc quan (`expected_revision`), tách biệt hoàn toàn khỏi điểm chính thức của học viên.
+- **Cô lập bằng cờ tính năng**: Mặc định `ASSESSMENT_RAG_MODE=off` và `ASSESSMENT_RAG_EXAMPLES=false`; chỉ hiển thị cho giáo viên nằm trong allowlist QA khi bật `teacher_preview`, không bao giờ hiển thị ở màn hình học viên.
+- **Khung benchmark ghép cặp 3 nhánh (`M3` gốc vs `M4a` chỉ quy tắc vs `M4b` quy tắc + ví dụ)**:
+  ```bash
+  # Chạy đối chứng ngoại tuyến (deterministic fixture, 32 ca tổng hợp)
+  node --import tsx scripts/assessment-rag/run-benchmark.ts --mode offline
+
+  # Chạy đối chứng với mô hình AI thật (yêu cầu khóa QA riêng, tuyệt đối không dùng AI_API_KEY production)
+  ASSESSMENT_RAG_QA_API_BASE_URL=https://... ASSESSMENT_RAG_QA_API_KEY=... \
+    node --import tsx scripts/assessment-rag/run-benchmark.ts --mode qa-live --max-cases 16
+  ```
 
 ---
 
@@ -131,7 +147,7 @@ caddy version
 
 ### Cách 1 — Chạy nhanh bản demo tích hợp đầy đủ (khuyến nghị khi kiểm thử cục bộ)
 
-Lệnh `demo:preview` tự kiểm tra Node `24.22.1`, PostgreSQL `17.11` và Caddy 2, tự tạo database mới dạng `fluentduo_p16_*_demo`, chạy toàn bộ 73 SQL migration, tạo admin, nạp dữ liệu mẫu và khởi chạy API (cổng `3002`) cùng Caddy HTTPS tại `https://localhost:8445`:
+Lệnh `demo:preview` tự kiểm tra Node `24.22.1`, PostgreSQL `17.11` và Caddy 2, tự tạo database mới dạng `fluentduo_p16_*_demo`, chạy toàn bộ 100 SQL migration, tạo admin, nạp dữ liệu mẫu và khởi chạy API (cổng `3002`) cùng Caddy HTTPS tại `https://localhost:8445`:
 
 - **Windows PowerShell**:
   ```powershell
@@ -239,7 +255,7 @@ Các SQL migration yêu cầu có sẵn 2 role nhóm `app_reader`, `app_writer` 
 
 #### Bước 4 — Chạy SQL Migration, tạo tài khoản Admin và (tùy chọn) Seed dữ liệu mẫu
 
-1. **Áp dụng toàn bộ 73 SQL migration**:
+1. **Áp dụng toàn bộ 100 SQL migration**:
 
    ```bash
    npm run db:migrate

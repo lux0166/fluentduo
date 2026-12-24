@@ -125,6 +125,7 @@ function JourneyFooter() {
           <Link to="/hoc-thu">Học thử ngay</Link>
           <Link to="/khoa-hoc">Khóa học</Link>
           <Link to="/giao-vien">Giáo viên</Link>
+          <Link to="/tra-cuu-chung-chi">Tra cứu chứng chỉ</Link>
           <Link to="/tro-thanh-giao-vien">Trở thành giáo viên</Link>
           <Link to="/dang-nhap">Đăng nhập</Link>
         </nav>

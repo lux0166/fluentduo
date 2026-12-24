@@ -392,3 +392,121 @@ test('teacher submits public profile draft with pending badge and admin approves
   await page.getByRole('button', { name: 'Phê duyệt hồ sơ' }).click();
   await expect.poll(() => approvedCalls).toBe(1);
 });
+
+test('public catalog distinguishes paid vs free trial badges, exposes footer links, and preserves teacher slot context to /hoc-thu', async ({
+  page,
+}) => {
+  const slotStart = '2026-12-26T02:00:00.000Z';
+  const slotEnd = '2026-12-26T03:00:00.000Z';
+  const [paidCourse, trialCourse] = publicCourses;
+  if (!paidCourse || !trialCourse) {
+    throw new Error('Missing course fixtures');
+  }
+  const coursesWithFreeAndPaidTrial = [
+    {
+      ...paidCourse,
+      is_trial_eligible: true,
+    },
+    {
+      ...trialCourse,
+      price_vnd: 0,
+      is_trial_eligible: true,
+    },
+  ];
+
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url());
+    const pathname = url.pathname;
+    if (pathname === '/api/v1/public/courses') {
+      return route.fulfill({ json: { items: coursesWithFreeAndPaidTrial, next_cursor: null } });
+    }
+    if (pathname === '/api/v1/public/teachers') {
+      return route.fulfill({ json: { items: [publicTeacher], next_cursor: null } });
+    }
+    if (pathname === `/api/v1/public/teachers/${teacherId}`) {
+      return route.fulfill({ json: publicTeacher });
+    }
+    if (pathname === `/api/v1/public/teachers/${teacherId}/availability-preview`) {
+      return route.fulfill({
+        json: {
+          teacher_id: teacherId,
+          timezone: 'Asia/Ho_Chi_Minh',
+          duration_minutes: 60,
+          slots: [{ starts_at: slotStart, ends_at: slotEnd }],
+        },
+      });
+    }
+    if (pathname === `/api/v1/public/teachers/${teacherId}/reviews`) {
+      return route.fulfill({
+        json: { items: [], next_cursor: null, avg_rating: 4.9, review_count: 24 },
+      });
+    }
+    if (pathname === '/api/v1/public/certificates/FD-2026-CERT01') {
+      return route.fulfill({
+        json: {
+          certificate_code: 'FD-2026-CERT01',
+          student_name_snapshot: 'Nguyễn Minh Anh',
+          course_title_snapshot: 'Giao tiếp B1 Chuyên sâu',
+          cefr_achieved: 'B1',
+          issued_at: '2026-12-01T00:00:00.000Z',
+          revoked_at: null,
+          valid: true,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+
+  await page.goto('/khoa-hoc');
+  await expect(page.getByText('Có học thử 1 buổi', { exact: true })).toBeVisible();
+  await expect(page.getByText('Học thử miễn phí', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tra cứu chứng chỉ' })).toHaveAttribute(
+    'href',
+    '/tra-cuu-chung-chi',
+  );
+  await expect(page.getByRole('link', { name: 'Nguồn ảnh và giấy phép' })).toHaveAttribute(
+    'href',
+    '/photo-credits.html',
+  );
+
+  await page.goto(`/giao-vien/${teacherId}`);
+  const slotLink = page.locator('.teacher-schedule-slot').first();
+  await expect(slotLink).toBeVisible();
+  await slotLink.click();
+
+  await expect(page).toHaveURL(
+    new RegExp(`/hoc-thu\\?teacher=${teacherId}&slot=${encodeURIComponent(slotStart)}`),
+  );
+  const contextBanner = page.getByTestId('trial-selected-context');
+  await expect(contextBanner).toBeVisible();
+  await expect(contextBanner).toContainText('Cô Lan Anh');
+  await expect(page.getByRole('link', { name: /Đăng ký nhận buổi học thử/ })).toHaveAttribute(
+    'href',
+    `/dang-ky?teacher=${teacherId}&slot=${encodeURIComponent(slotStart)}`,
+  );
+
+  // Public certificate lookup route reachable from footer, validates empty input, verifies valid & invalid codes
+  await page.getByRole('link', { name: 'Tra cứu chứng chỉ' }).click();
+  await expect(page).toHaveURL(/\/tra-cuu-chung-chi$/);
+  await expect(page.getByTestId('public-certificate-lookup-card')).toBeVisible();
+  await page.getByRole('button', { name: 'Xác thực' }).click();
+  await expect(page.getByRole('alert')).toContainText('Hãy nhập mã chứng chỉ');
+
+  await page.getByLabel('Mã chứng chỉ').fill('FD-2026-CERT01');
+  await page.getByRole('button', { name: 'Xác thực' }).click();
+  await expect(page).toHaveURL(/\/chung-chi\/FD-2026-CERT01$/);
+  await expect(page.getByTestId('public-certificate-card')).toBeVisible();
+  await expect(page.getByText('Chứng chỉ hợp lệ')).toBeVisible();
+  await expect(page.getByText('Nguyễn Minh Anh')).toBeVisible();
+
+  await page.getByRole('link', { name: /Tra cứu mã chứng chỉ khác/ }).click();
+  await expect(page).toHaveURL(/\/tra-cuu-chung-chi$/);
+  await page.getByLabel('Mã chứng chỉ').fill('INVALID-DEMO-01');
+  await page.getByRole('button', { name: 'Xác thực' }).click();
+  await expect(page).toHaveURL(/\/chung-chi\/INVALID-DEMO-01$/);
+  await expect(page.getByRole('heading', { name: 'Không tìm thấy chứng chỉ' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tra cứu mã khác' })).toHaveAttribute(
+    'href',
+    '/tra-cuu-chung-chi',
+  );
+});

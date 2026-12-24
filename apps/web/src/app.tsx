@@ -99,6 +99,11 @@ const PublicLegalPage = lazy(() =>
 const PublicCertificatePage = lazy(() =>
   import('./public-certificate').then((module) => ({ default: module.PublicCertificatePage })),
 );
+const PublicCertificateLookupPage = lazy(() =>
+  import('./public-certificate').then((module) => ({
+    default: module.PublicCertificateLookupPage,
+  })),
+);
 const FirstConversationPage = lazy(() =>
   import('./first-conversation').then((module) => ({ default: module.FirstConversationPage })),
 );
@@ -713,6 +718,11 @@ export function App() {
   const trialLesson = pathname === '/hoc-thu' || pathname === '/hoc-thu/';
   const publicTeachers = pathname === '/giao-vien';
   const publicTeacherDetail = /^\/giao-vien\/[^/]+$/.test(pathname);
+  const publicCertificateLookup =
+    pathname === '/tra-cuu-chung-chi' ||
+    pathname === '/tra-cuu-chung-chi/' ||
+    pathname === '/chung-chi' ||
+    pathname === '/chung-chi/';
   const publicCertificate = /^\/chung-chi\/[^/]+$/.test(pathname);
   const legalKind =
     pathname === '/dieu-khoan'
@@ -733,6 +743,7 @@ export function App() {
     trialLesson ||
     publicTeachers ||
     publicTeacherDetail ||
+    publicCertificateLookup ||
     publicCertificate ||
     legalKind !== null;
   useEffect(() => {
@@ -869,6 +880,14 @@ export function App() {
           <Routes>
             <Route path="/giao-vien/:id" element={<PublicTeacherDetailPage />} />
           </Routes>
+        </Suspense>
+      </ChunkErrorBoundary>
+    );
+  if (publicCertificateLookup)
+    return (
+      <ChunkErrorBoundary standalone="public">
+        <Suspense fallback={routeFallback}>
+          <PublicCertificateLookupPage />
         </Suspense>
       </ChunkErrorBoundary>
     );
