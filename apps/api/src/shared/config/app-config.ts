@@ -303,6 +303,8 @@ const envSchema = z
     ASSESSMENT_RAG_EXAMPLES: booleanEnv('false'),
     ASSESSMENT_RAG_SCOPE_ID: z.string().trim().min(1).max(64).default('qa'),
     ASSESSMENT_RAG_SOURCE_VERSION: emptyToUndefined(z.string().trim().min(1).max(64).optional()),
+    ASSESSMENT_RAG_MODEL_A: emptyToUndefined(z.string().trim().min(1).max(128).optional()),
+    ASSESSMENT_RAG_MODEL_B: emptyToUndefined(z.string().trim().min(1).max(128).optional()),
     ASSESSMENT_RAG_QA_TEACHER_IDS: studentIds,
     ASSESSMENT_RAG_QA_STUDENT_IDS: studentIds,
     ASSESSMENT_RAG_REVIEWER_IDS: studentIds,

@@ -3,8 +3,10 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { AppConfig } from '../../apps/api/src/shared/config/app-config';
 import {
+  buildLiveRagRequestBody,
   createProductionRagAdapter,
   isLiveRagWorkerActive,
+  resetSlotBFallbackCooldowns,
   resolveLiveRagRaterConfig,
 } from '../../apps/api/src/modules/first-conversation/rag/live-worker';
 import { fallbackModel } from '../../apps/api/src/modules/first-conversation/placement-fallback';
@@ -90,11 +92,62 @@ test('resolveLiveRagRaterConfig resolves unrestricted live dual-model config wit
   ]);
   assert.equal(resolved.slotB.fallbackModel, fallbackModel);
 
+  const overrideCfg = new AppConfig({
+    ...BASE_PROD_ENV,
+    ASSESSMENT_RAG_MODE: 'live',
+    ASSESSMENT_RAG_EXAMPLES: 'true',
+    ASSESSMENT_RAG_SCOPE_ID: 'prod',
+    ASSESSMENT_RAG_MODEL_A: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    ASSESSMENT_RAG_MODEL_B: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  });
+  const overridden = resolveLiveRagRaterConfig(overrideCfg.env);
+  assert.ok(overridden);
+  assert.deepEqual(overridden.models, [
+    'nvidia/nemotron-3.5-lightning-30b-a3b',
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  ]);
+  assert.equal(overridden.slotB.fallbackModel, undefined);
+
   const offCfg = new AppConfig({ ...BASE_PROD_ENV, ASSESSMENT_RAG_MODE: 'off' });
   assert.equal(resolveLiveRagRaterConfig(offCfg.env), null);
 });
 
-test('createProductionRagAdapter includes strict JSON schema instruction and falls back slot B on failure', async () => {
+test('buildLiveRagRequestBody disables thinking and omits response_format on NVIDIA NIM', () => {
+  const nimBody = buildLiveRagRequestBody({
+    url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+    model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    systemPrompt: 'Sys',
+    userPrompt: '{}',
+  });
+  assert.deepEqual(nimBody.chat_template_kwargs, { enable_thinking: false });
+  assert.equal('response_format' in nimBody, false);
+  assert.match(
+    ((nimBody.messages as Array<{ content: string }>)[0] ?? { content: '' }).content,
+    /MINIFIED single-line JSON/,
+  );
+
+  const nimRetryBody = buildLiveRagRequestBody({
+    url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+    model: 'poolside/laguna-xs-2.1',
+    systemPrompt: 'Sys',
+    userPrompt: '{}',
+    includeNvidiaNoThinking: false,
+  });
+  assert.equal('chat_template_kwargs' in nimRetryBody, false);
+  assert.equal('response_format' in nimRetryBody, false);
+
+  const nonNimBody = buildLiveRagRequestBody({
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    model: 'nvidia/nemotron-3.5-super-vl:free',
+    systemPrompt: 'Sys',
+    userPrompt: '{}',
+  });
+  assert.deepEqual(nonNimBody.response_format, { type: 'json_object' });
+  assert.equal('chat_template_kwargs' in nonNimBody, false);
+});
+
+test('createProductionRagAdapter includes strict JSON schema instruction, falls back slot B, and caches cooldown', async () => {
+  resetSlotBFallbackCooldowns();
   const receivedModels: string[] = [];
   let sawSchemaHint = false;
 
@@ -183,7 +236,20 @@ test('createProductionRagAdapter includes strict JSON schema instruction and fal
     assert.equal(reply.tokens, 420);
     assert.equal(reply.ratings.length, 1);
     assert.equal(reply.ratings[0]?.score, 82);
+
+    // Second call during 5-minute cooldown goes directly to fallback without retrying dead primary.
+    const reply2 = await adapter({
+      arm: 'M4b',
+      slot: 'B',
+      model: 'qwen/qwen4-35b-a3b',
+      prompt: { promptVersion: RAG_PROMPT_VERSION, system: 'Sys', user: '{}' },
+      tasks: [],
+      evidenceByPair: {},
+    });
+    assert.deepEqual(receivedModels, ['qwen/qwen4-35b-a3b', fallbackModel, fallbackModel]);
+    assert.equal(reply2.model, fallbackModel);
   } finally {
+    resetSlotBFallbackCooldowns();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
