@@ -9,3 +9,4 @@ export * from './worker';
 export * from './api.schemas';
 export * from './benchmark';
 export * from './live-qa-adapter';
+export * from './live-worker';

@@ -267,11 +267,12 @@ export class PlacementVerificationService {
             : 'partial';
       }
       const ragPreviewEnabled =
-        this.config.env.ASSESSMENT_RAG_MODE === 'teacher_preview' &&
-        (!this.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS.length ||
-          this.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS.includes(actor.id)) &&
-        (!this.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS.length ||
-          this.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS.includes(lesson.student_id));
+        this.config.env.ASSESSMENT_RAG_MODE === 'live' ||
+        (this.config.env.ASSESSMENT_RAG_MODE === 'teacher_preview' &&
+          (!this.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS.length ||
+            this.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS.includes(actor.id)) &&
+          (!this.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS.length ||
+            this.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS.includes(lesson.student_id)));
       return verificationOutput.parse({
         context: lesson.kind === 'trial' ? 'trial' : 'first_paid',
         attempt_id: attempt?.id ?? null,

@@ -54,6 +54,7 @@ export class AssessmentRagFeedbackService {
 
   private assertQaTeacherAllowed(actor: Actor): void {
     requireRole(actor, 'teacher');
+    if (this.config.env.ASSESSMENT_RAG_MODE === 'live') return;
     const allow = this.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS;
     if (allow.length > 0 && !allow.includes(actor.id)) {
       throw new AppError(404, 'NOT_FOUND');
@@ -61,6 +62,7 @@ export class AssessmentRagFeedbackService {
   }
 
   private assertQaStudentAllowed(studentId: string): void {
+    if (this.config.env.ASSESSMENT_RAG_MODE === 'live') return;
     const allow = this.config.env.ASSESSMENT_RAG_QA_STUDENT_IDS;
     if (allow.length > 0 && !allow.includes(studentId)) {
       throw new AppError(404, 'NOT_FOUND');

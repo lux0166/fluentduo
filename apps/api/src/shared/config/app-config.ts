@@ -297,7 +297,9 @@ const envSchema = z
     PLACEMENT_RATER_B_KEY: emptyToUndefined(z.string().min(8).optional()),
     PLACEMENT_STUDENT_IDS: studentIds,
     PLACEMENT_CHALLENGE_STUDENT_IDS: studentIds,
-    ASSESSMENT_RAG_MODE: z.enum(['off', 'replay', 'qa_shadow', 'teacher_preview']).default('off'),
+    ASSESSMENT_RAG_MODE: z
+      .enum(['off', 'replay', 'qa_shadow', 'teacher_preview', 'live'])
+      .default('off'),
     ASSESSMENT_RAG_EXAMPLES: booleanEnv('false'),
     ASSESSMENT_RAG_SCOPE_ID: z.string().trim().min(1).max(64).default('qa'),
     ASSESSMENT_RAG_SOURCE_VERSION: emptyToUndefined(z.string().trim().min(1).max(64).optional()),

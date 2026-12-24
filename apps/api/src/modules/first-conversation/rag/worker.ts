@@ -585,6 +585,7 @@ export async function drainAssessmentRagBatch(
   pool: Pool,
   env: AppConfig['env'],
   send: ReplayAdapter,
+  models?: readonly [string, string],
 ): Promise<{ processed: number; totalTokens: number; stoppedByBudget: boolean }> {
   if (env.ASSESSMENT_RAG_MODE === 'off') {
     return { processed: 0, totalTokens: 0, stoppedByBudget: false };
@@ -608,6 +609,7 @@ export async function drainAssessmentRagBatch(
       send,
       retrievalTimeoutMs: env.ASSESSMENT_RAG_RETRIEVAL_TIMEOUT_MS,
       runTimeoutMs: env.ASSESSMENT_RAG_RUN_TIMEOUT_MS,
+      ...(models ? { models } : {}),
     });
     processed += 1;
     totalTokens += res.totalTokens;
