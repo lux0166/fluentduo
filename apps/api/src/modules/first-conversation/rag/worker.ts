@@ -360,6 +360,7 @@ export async function processClaimedAssessmentRagRun(
     retrievalTimeoutMs?: number;
     runTimeoutMs?: number;
     models?: readonly [string, string];
+    maxTransientRetries?: number;
   },
 ): Promise<{ run_id: string; status: string; errorCode: string | null; totalTokens: number }> {
   const startedAt = Date.now();
@@ -450,6 +451,9 @@ export async function processClaimedAssessmentRagRun(
     send: deps.send,
     beforeSend: () => isRunStillValid(pool, run),
     runTimeoutMs,
+    ...(deps.maxTransientRetries !== undefined
+      ? { maxTransientRetries: deps.maxTransientRetries }
+      : {}),
   });
 
   // Short commit transaction: re-verify lease, consent, decision status, and cited chunk validity BEFORE persisting.
@@ -586,6 +590,7 @@ export async function drainAssessmentRagBatch(
   env: AppConfig['env'],
   send: ReplayAdapter,
   models?: readonly [string, string],
+  options?: { maxTransientRetries?: number },
 ): Promise<{ processed: number; totalTokens: number; stoppedByBudget: boolean }> {
   if (env.ASSESSMENT_RAG_MODE === 'off') {
     return { processed: 0, totalTokens: 0, stoppedByBudget: false };
@@ -599,10 +604,12 @@ export async function drainAssessmentRagBatch(
       stoppedByBudget = true;
       break;
     }
+    // Keep 30s of lease headroom above runTimeoutMs so a run finishing near the deadline
+    // can still validate and commit its surviving slot without false STALE rejection.
     const next = await claimNextAssessmentRagRun(
       pool,
       env.ASSESSMENT_RAG_SCOPE_ID,
-      Math.ceil(env.ASSESSMENT_RAG_RUN_TIMEOUT_MS / 1000),
+      Math.ceil(env.ASSESSMENT_RAG_RUN_TIMEOUT_MS / 1000) + 30,
     );
     if (!next) break;
     const res = await processClaimedAssessmentRagRun(pool, next, {
@@ -610,6 +617,9 @@ export async function drainAssessmentRagBatch(
       retrievalTimeoutMs: env.ASSESSMENT_RAG_RETRIEVAL_TIMEOUT_MS,
       runTimeoutMs: env.ASSESSMENT_RAG_RUN_TIMEOUT_MS,
       ...(models ? { models } : {}),
+      ...(options?.maxTransientRetries !== undefined
+        ? { maxTransientRetries: options.maxTransientRetries }
+        : {}),
     });
     processed += 1;
     totalTokens += res.totalTokens;
