@@ -44248,6 +44248,7 @@ export interface operations {
                         comparison_key: string | null;
                         evidence_version: number;
                         decision_confirmed: boolean;
+                        can_submit_feedback: boolean;
                         slots: {
                             /** @enum {string} */
                             slot: "A" | "B";

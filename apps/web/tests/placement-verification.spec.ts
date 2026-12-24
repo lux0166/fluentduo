@@ -423,6 +423,7 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
 }) => {
   let ragPreviewEnabled = false;
   let ragRevoked = false;
+  let ragCanSubmitFeedback = true;
   let ragRequests = 0;
   let feedbackPosts = 0;
   const savedFeedbackByPair = new Map<
@@ -651,6 +652,7 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
         comparison_key: compKey,
         evidence_version: 2,
         decision_confirmed: true,
+        can_submit_feedback: ragCanSubmitFeedback,
         feedback: [...savedFeedbackByPair.values()],
         slots: [
           {
@@ -790,6 +792,11 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   await expect(feedbackForm.locator('input[type="number"]')).toHaveValue('64');
   await expect(feedbackForm.locator('select')).toHaveValue('other');
 
+  // Sparse matrix disables missing criteria (CC/LR/GRA) so Sheet never shows mismatched criterion data
+  await expect(inspectorSheet.getByRole('button', { name: 'CC', exact: true })).toBeDisabled();
+  await expect(inspectorSheet.getByRole('button', { name: 'LR', exact: true })).toBeDisabled();
+  await expect(inspectorSheet.getByRole('button', { name: 'GRA', exact: true })).toBeDisabled();
+
   // Verify all interactive buttons inside Sheet satisfy >= 44px touch target
   const smallSheetButtons = await inspectorSheet.evaluate((el) =>
     Array.from(el.querySelectorAll('button'))
@@ -830,16 +837,56 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   );
   await feedbackForm.locator('input[type="number"]').fill('62');
   await feedbackForm.locator('textarea').fill('Cập nhật bản 2 sau khi tải lại trang.');
+  const rev2Reload = page.waitForResponse(
+    (resp) => resp.url().includes('/assessment-rag') && resp.status() === 200,
+  );
   await inspectorSheet.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
   await expect(inspectorSheet).toContainText('Đã lưu nhận xét thử nghiệm (bản 2)');
+  await rev2Reload;
   expect(feedbackPosts).toBe(2);
 
-  // 3) Revoked source -> stale badge, citation removed immediately, subtle stale hint shown in Sheet
+  // 2b) Multi-tab VERSION_CONFLICT recovery: another tab saves rev 3 while this tab edits a local draft
+  savedFeedbackByPair.set('task1:task_achievement', {
+    feedback_id: id(99),
+    task_id: 'task1',
+    criterion: 'task_achievement',
+    teacher_score: 60,
+    error_tag: 'missing_day',
+    rationale: 'Bản 3 được lưu từ tab khác.',
+    revision: 3,
+    state: 'recorded',
+    updated_at: new Date().toISOString(),
+  });
+  await feedbackForm.locator('textarea').fill('Nháp cục bộ đang gõ trước khi xung đột.');
+  await inspectorSheet.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
+  await expect(inspectorSheet).toContainText('Thông tin vừa được cập nhật');
+  await expect(inspectorSheet.getByTestId('assessment-rag-saved-revision')).toContainText(
+    'Đã lưu bản 3',
+  );
+  const resetDraftBtn = inspectorSheet.getByTestId('assessment-rag-reset-draft');
+  await expect(resetDraftBtn).toBeVisible();
+  await resetDraftBtn.click();
+  await expect(feedbackForm.locator('input[type="number"]')).toHaveValue('60');
+  await expect(feedbackForm.locator('select')).toHaveValue('missing_day');
+  await expect(feedbackForm.locator('textarea')).toHaveValue('Bản 3 được lưu từ tab khác.');
+  await feedbackForm.locator('textarea').fill('Cập nhật bản 4 sau khi đồng bộ xung đột.');
+  await inspectorSheet.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
+  await expect(inspectorSheet).toContainText('Đã lưu nhận xét thử nghiệm (bản 4)');
+  expect(feedbackPosts).toBe(3);
+
+  // 3) Revoked source -> stale badge, citation removed immediately, stale hint shown in Sheet
+  //    When can_submit_feedback=false (stale-only run without live comparison), form switches to read-only
   ragRevoked = true;
+  ragCanSubmitFeedback = false;
   await page.reload();
   await expect(ragBox).toContainText('Đã cũ hoặc thu hồi căn cứ');
   await expect(ragBox).toContainText('Không có căn cứ hiệu lực.');
   await expect(ragBox).not.toContainText('[E1 v1]');
   await ragBox.getByTestId('rag-matrix-cell-task1-task_achievement').click();
+  await expect(inspectorSheet.getByTestId('assessment-rag-feedback-form')).toHaveCount(0);
+  await expect(inspectorSheet.getByTestId('assessment-rag-feedback-readonly')).toBeVisible();
   await expect(inspectorSheet.getByTestId('assessment-rag-stale-feedback-hint')).toBeVisible();
+  await expect(inspectorSheet.getByTestId('assessment-rag-saved-revision')).toContainText(
+    'Đã lưu bản 4',
+  );
 });

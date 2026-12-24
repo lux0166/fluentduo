@@ -182,6 +182,31 @@ export class AssessmentRagFeedbackService {
     return { attemptId: attempt.id, revision: attempt.revision, drafts, decision };
   }
 
+  private async resolveValidComparisonKeys(
+    tx: Transaction,
+    scope: string,
+    attemptId: string,
+    enrollmentId: string,
+  ): Promise<Set<string>> {
+    const liveComparison = await currentComparison(tx, attemptId, enrollmentId);
+    const latestRagRun = (
+      await tx.query<{ comparison_key: string; status: string }>(
+        `SELECT comparison_key, status
+         FROM assessment_rag_runs
+         WHERE scope_id = $1 AND attempt_id = $2 AND enrollment_id = $3
+           AND status IN ('complete', 'partial')
+         ORDER BY completed_at DESC NULLS LAST, created_at DESC
+         LIMIT 1`,
+        [scope, attemptId, enrollmentId],
+      )
+    ).rows[0];
+
+    const validKeys = new Set<string>();
+    if (liveComparison?.key) validKeys.add(liveComparison.key);
+    if (latestRagRun?.comparison_key) validKeys.add(latestRagRun.comparison_key);
+    return validKeys;
+  }
+
   async getLessonRag(actor: Actor, lessonId: string) {
     return this.db.transaction(async (tx) => {
       const lesson = await this.authorizeTeacherLesson(tx, actor, lessonId);
@@ -222,6 +247,7 @@ export class AssessmentRagFeedbackService {
           comparison_key: null,
           evidence_version: decision?.evidence_version ?? revision,
           decision_confirmed: decision?.status === 'confirmed',
+          can_submit_feedback: false,
           slots: [],
           feedback: [],
         });
@@ -336,6 +362,14 @@ export class AssessmentRagFeedbackService {
         }),
       }));
 
+      const isConfirmedReviewer = Boolean(
+        decision && decision.status === 'confirmed' && decision.reviewer_id === actor.id,
+      );
+      const validComparisonKeys = isConfirmedReviewer
+        ? await this.resolveValidComparisonKeys(tx, scope, attemptId, lesson.enrollment_id)
+        : new Set<string>();
+      const canSubmitFeedback = isConfirmedReviewer && validComparisonKeys.has(run.comparison_key);
+
       const feedbackRows =
         decision && decision.status === 'confirmed'
           ? (
@@ -373,6 +407,7 @@ export class AssessmentRagFeedbackService {
         comparison_key: run.comparison_key,
         evidence_version: decision?.evidence_version ?? revision,
         decision_confirmed: decision?.status === 'confirmed',
+        can_submit_feedback: canSubmitFeedback,
         slots,
         feedback: feedbackRows.map((row) => ({
           feedback_id: row.feedback_id,
@@ -417,23 +452,13 @@ export class AssessmentRagFeedbackService {
         checkVersion(decision.evidence_version, input.evidence_version);
 
         // Verify comparison_key matches either currentComparison() or the latest completed RAG run for this attempt.
-        const liveComparison = await currentComparison(tx, attemptId, lesson.enrollment_id);
         const scope = this.scopeId();
-        const latestRagRun = (
-          await tx.query<{ comparison_key: string; status: string }>(
-            `SELECT comparison_key, status
-             FROM assessment_rag_runs
-             WHERE scope_id = $1 AND attempt_id = $2 AND enrollment_id = $3
-               AND status IN ('complete', 'partial')
-             ORDER BY completed_at DESC NULLS LAST, created_at DESC
-             LIMIT 1`,
-            [scope, attemptId, lesson.enrollment_id],
-          )
-        ).rows[0];
-
-        const validKeys = new Set<string>();
-        if (liveComparison?.key) validKeys.add(liveComparison.key);
-        if (latestRagRun?.comparison_key) validKeys.add(latestRagRun.comparison_key);
+        const validKeys = await this.resolveValidComparisonKeys(
+          tx,
+          scope,
+          attemptId,
+          lesson.enrollment_id,
+        );
         if (!validKeys.has(input.comparison_key)) {
           throw new AppError(
             409,

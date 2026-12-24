@@ -846,6 +846,7 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
     const ragBody = objectBody(ragView.body);
     assert.equal(ragBody.status, 'complete');
     assert.equal(ragBody.decision_confirmed, false);
+    assert.equal(ragBody.can_submit_feedback, false);
     assert.equal(Array.isArray(ragBody.slots) ? ragBody.slots.length : 0, 2);
     assert.deepEqual(ragBody.feedback, []);
 
@@ -959,6 +960,8 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
     );
     assert.equal(hydratedView.status, 200);
     const hydratedBody = objectBody(hydratedView.body);
+    assert.equal(hydratedBody.decision_confirmed, true);
+    assert.equal(hydratedBody.can_submit_feedback, true);
     const hydratedFeedback = hydratedBody.feedback as Array<{
       feedback_id: string;
       task_id: string;
@@ -998,6 +1001,46 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
     );
     assert.equal(fbAfterReload.status, 201);
     assert.equal(objectBody(fbAfterReload.body).revision, 3);
+
+    // Substitute teacher viewing the same lesson sees decision_confirmed=true but can_submit_feedback=false (and POST returns 403)
+    const prevQaTeachers = [...ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS];
+    ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = [...prevQaTeachers, otherTeacher.id];
+    await ctx.fixtures.query(`UPDATE lessons SET substitute_teacher_id = $2 WHERE id = $1`, [
+      fx.lessonId,
+      otherTeacher.id,
+    ]);
+    try {
+      const subView = await otherTeacherClient.request(
+        'GET',
+        `/api/v1/lessons/${fx.lessonId}/assessment-rag`,
+      );
+      assert.equal(subView.status, 200);
+      const subBody = objectBody(subView.body);
+      assert.equal(subBody.decision_confirmed, true);
+      assert.equal(subBody.can_submit_feedback, false);
+      assert.deepEqual(subBody.feedback, []);
+      const subPost = await otherTeacherClient.request(
+        'POST',
+        `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+        {
+          evidence_version: 2,
+          comparison_key: compKey,
+          task_id: 'task1',
+          criterion: 'task_achievement',
+          teacher_score: 62,
+          error_tag: 'missing_time',
+          rationale: 'Substitute teacher should not submit feedback on another reviewer decision.',
+          expected_revision: 0,
+        },
+        { 'Idempotency-Key': randomUUID() },
+      );
+      assert.equal(subPost.status, 403);
+    } finally {
+      await ctx.fixtures.query(`UPDATE lessons SET substitute_teacher_id = NULL WHERE id = $1`, [
+        fx.lessonId,
+      ]);
+      ctx.config.env.ASSESSMENT_RAG_QA_TEACHER_IDS = prevQaTeachers;
+    }
 
     // 3) Self-review by author is strictly rejected (403) even though author is in reviewer allowlist
     const selfReview = await tutorClient.request(
@@ -1110,6 +1153,23 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
     assert.equal(afterRevokeView.status, 200);
     const afterBody = objectBody(afterRevokeView.body);
     assert.equal(afterBody.status, 'stale');
+    assert.equal(afterBody.can_submit_feedback, false);
+    const stalePost = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      {
+        evidence_version: 2,
+        comparison_key: compKey,
+        task_id: 'task1',
+        criterion: 'task_achievement',
+        teacher_score: 62,
+        error_tag: 'missing_time',
+        rationale: 'Stale-only run without live comparison cannot accept feedback.',
+        expected_revision: 3,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(stalePost.status, 409);
     const slots = afterBody.slots as Array<{
       ratings: Array<{
         task_id: string;

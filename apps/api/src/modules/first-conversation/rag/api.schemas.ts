@@ -68,6 +68,7 @@ export const assessmentRagViewOutput = z.strictObject({
   comparison_key: z.string().nullable(),
   evidence_version: z.int().min(0),
   decision_confirmed: z.boolean(),
+  can_submit_feedback: z.boolean(),
   slots: z.array(assessmentRagSlotViewSchema),
   feedback: z.array(assessmentRagFeedbackViewSchema),
 });

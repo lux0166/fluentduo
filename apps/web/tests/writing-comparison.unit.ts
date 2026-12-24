@@ -6,9 +6,12 @@ import {
   AssessmentRagContent,
   buildFeedbackMap,
   defaultFeedbackDraft,
+  feedbackScopeKey,
   parseTeacherScore,
+  resolveActiveMatrixCell,
   resolveFeedbackFormValues,
   type AssessmentRagView,
+  type PairedCriterionSummary,
 } from '../src/assessment-rag-panel';
 import { WritingComparison } from '../src/writing-comparison';
 import type { TeacherPlacement } from '../src/pce/pce-data';
@@ -127,6 +130,7 @@ test('render RAG QA comparison view with quotes, guidance, rationale, and needs-
     comparison_key: 'cmp-key',
     evidence_version: 2,
     decision_confirmed: true,
+    can_submit_feedback: true,
     feedback: [
       {
         feedback_id: '66666666-6666-4666-8666-666666666666',
@@ -194,6 +198,7 @@ test('hydrate feedback revisions, compute contextual criterion defaults, and val
     comparison_key: 'cmp-key',
     evidence_version: 2,
     decision_confirmed: true,
+    can_submit_feedback: true,
     slots: [],
     feedback: [
       {
@@ -323,4 +328,36 @@ test('hydrate feedback revisions, compute contextual criterion defaults, and val
   assert.equal(parseTeacherScore('101'), null);
   assert.equal(parseTeacherScore('75.5'), null);
   assert.equal(parseTeacherScore('abc'), null);
+
+  // Scoped feedback key isolates both lessonId and evidence_version
+  assert.notEqual(
+    feedbackScopeKey('lesson-a', 2, 'task1', 'task_achievement'),
+    feedbackScopeKey('lesson-a', 3, 'task1', 'task_achievement'),
+  );
+  assert.notEqual(
+    feedbackScopeKey('lesson-a', 2, 'task1', 'task_achievement'),
+    feedbackScopeKey('lesson-b', 2, 'task1', 'task_achievement'),
+  );
+
+  // Sparse matrix selection falls back safely so header, body, and form never desynchronize
+  const sparseMatrix: PairedCriterionSummary[] = [
+    {
+      taskId: 'task1',
+      criterion: 'task_achievement',
+      slotA: null,
+      slotB: null,
+      gap: null,
+      needsReview: true,
+      revokedOrAbstained: false,
+      quotes: [],
+      evidenceKind: 'cited',
+      guidance: [],
+    },
+  ];
+  const resolvedMissing = resolveActiveMatrixCell(sparseMatrix, {
+    taskId: 'task2',
+    criterion: 'coherence',
+  });
+  assert.equal(resolvedMissing?.taskId, 'task1');
+  assert.equal(resolvedMissing?.criterion, 'task_achievement');
 });

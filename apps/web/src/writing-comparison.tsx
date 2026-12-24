@@ -39,7 +39,7 @@ export function WritingComparison({
         className="flex min-w-0 flex-col gap-2 border-t border-border pt-4"
         aria-label="Chấm chéo bài Viết"
       >
-        {lessonId && <AssessmentRagPanel lessonId={lessonId} />}
+        {lessonId && <AssessmentRagPanel key={lessonId} lessonId={lessonId} />}
       </section>
     );
   }
@@ -136,7 +136,9 @@ export function WritingComparison({
           Giáo viên đã chọn <strong>{writingActions[data.writing_action]}</strong>
         </p>
       )}
-      {lessonId && data.rag_preview_enabled && <AssessmentRagPanel lessonId={lessonId} />}
+      {lessonId && data.rag_preview_enabled && (
+        <AssessmentRagPanel key={lessonId} lessonId={lessonId} />
+      )}
     </section>
   );
 }

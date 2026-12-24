@@ -145831,6 +145831,9 @@
                     "decision_confirmed": {
                       "type": "boolean"
                     },
+                    "can_submit_feedback": {
+                      "type": "boolean"
+                    },
                     "slots": {
                       "type": "array",
                       "items": {
@@ -146061,6 +146064,7 @@
                     "comparison_key",
                     "evidence_version",
                     "decision_confirmed",
+                    "can_submit_feedback",
                     "slots",
                     "feedback"
                   ],
