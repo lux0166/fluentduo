@@ -6,6 +6,7 @@ import {
 } from '../../shared/config/placement-canary';
 import { countEnglishWords } from './ai-assessment.policy';
 import { compareNext, currentComparison, primaryRubric } from './writing-comparison';
+import { drainLiveAssessmentRag } from './rag/live-worker';
 import {
   Inject,
   Injectable,
@@ -209,8 +210,12 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
     await this.schedule();
     await this.raters.drain();
     // Complete the independent reviews before leasing the shorter feedback job.
-    if (this.enabled() && livePlacementEnabled(this.config.env))
+    if (this.enabled() && livePlacementEnabled(this.config.env)) {
       await compareNext(this.db, this.config.env);
+      await drainLiveAssessmentRag(this.db.getPool(), this.config.env).catch(() =>
+        this.log.warn('Assessment RAG live drain unavailable'),
+      );
+    }
     for (let i = 0; i < 10 && this.enabled(); i++) {
       const processed = await Promise.all([
         this.runNext('grade_writing'),
@@ -230,7 +235,12 @@ export class PlacementJobsService implements OnModuleInit, OnModuleDestroy {
       await this.curriculum?.refreshVerifiedEnrollment(
         publicPlacement(env) ? null : env.PLACEMENT_STUDENT_IDS,
       );
-    if (this.enabled() && !livePlacementEnabled(env)) await compareNext(this.db, env);
+    if (this.enabled() && !livePlacementEnabled(env)) {
+      await compareNext(this.db, env);
+      await drainLiveAssessmentRag(this.db.getPool(), env).catch(() =>
+        this.log.warn('Assessment RAG live drain unavailable'),
+      );
+    }
   }
 
   async claimJob(kind: Kind, attemptId?: string): Promise<LeasedJob | null> {

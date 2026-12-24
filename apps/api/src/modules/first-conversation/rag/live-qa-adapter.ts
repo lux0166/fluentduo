@@ -18,6 +18,17 @@ export class QaLiveConfigError extends Error {
   }
 }
 
+export const RAG_JSON_SCHEMA_INSTRUCTION = [
+  'Return ONLY strict valid JSON matching:',
+  '{"ratings":[{"task_id":"task1"|"task2","criterion":"task_achievement"|"coherence"|"lexical_resource"|"grammar_accuracy","score":0..100|null,"sentence_ids":[1..n],"chunk_ids":["<uuid from retrieved_reference>"],"evidence_kind":"cited"|"missing_requirement"|"abstain","full_text_checked":true,"reason":"short Vietnamese reason <=180 chars","sufficient_evidence":true|false,"abstain_code":null|"insufficient_source"|"conflicting_rules"}]}',
+  'Rules:',
+  '1. Emit all 8 (task_id, criterion) pairs. score must be an integer 0..100 or null.',
+  '2. When arm is "M3", chunk_ids MUST be [].',
+  '3. When arm is "M4a" or "M4b" and retrieved_reference has a rule (and optional example), include the exact rule chunk_id UUID (and example chunk_id UUID when applicable) in chunk_ids.',
+  '4. When retrieved_reference for a pair has status "insufficient_source" (rule is null), set score=null, sentence_ids=[], chunk_ids=[], evidence_kind="abstain", sufficient_evidence=false, abstain_code="insufficient_source".',
+  '5. Never cite any chunk_id UUID not present in retrieved_reference.',
+].join('\n');
+
 export interface QaLiveAdapterConfig {
   baseUrl: string;
   apiKey: string;
@@ -27,6 +38,7 @@ export interface QaLiveAdapterConfig {
   costPerMillionTokensUsd?: number;
   timeoutMs?: number;
   allowLoopbackHttp?: boolean;
+  disableReasoning?: boolean;
 }
 
 export interface QaLiveTelemetry {
@@ -35,7 +47,7 @@ export interface QaLiveTelemetry {
   estimatedCostUsd: number;
 }
 
-const chatCompletionResponseSchema = z.object({
+export const chatCompletionResponseSchema = z.object({
   model: z.string().min(1),
   choices: z
     .array(
@@ -55,7 +67,7 @@ const chatCompletionResponseSchema = z.object({
     .optional(),
 });
 
-const ratingsEnvelopeSchema = z.object({
+export const ratingsEnvelopeSchema = z.object({
   ratings: z.array(rawRagRatingSchema).max(8),
 });
 
@@ -82,7 +94,10 @@ function isPrivateOrBlockedIp(ip: string): boolean {
   return false;
 }
 
-async function validateEndpointUrl(rawUrl: string, allowLoopbackHttp: boolean): Promise<URL> {
+export async function validateEndpointUrl(
+  rawUrl: string,
+  allowLoopbackHttp: boolean,
+): Promise<URL> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -115,14 +130,14 @@ async function validateEndpointUrl(rawUrl: string, allowLoopbackHttp: boolean): 
   return parsed;
 }
 
-function extractJsonObject(raw: string): unknown {
+export function extractJsonObject(raw: string): unknown {
   const trimmed = raw.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(trimmed);
   const candidate = fenced?.[1]?.trim() ?? trimmed;
   return JSON.parse(candidate);
 }
 
-const MAX_RESPONSE_BYTES = 256 * 1024;
+export const MAX_RAG_RESPONSE_BYTES = 256 * 1024;
 
 export function readQaLiveConfigFromEnv(env: NodeJS.ProcessEnv): QaLiveAdapterConfig {
   if (env.NODE_ENV === 'production') {
@@ -144,6 +159,8 @@ export function readQaLiveConfigFromEnv(env: NodeJS.ProcessEnv): QaLiveAdapterCo
   const maxCostUsd = Number.parseFloat(env.ASSESSMENT_RAG_QA_MAX_COST_USD ?? '0.5');
   const timeoutMs = Number.parseInt(env.ASSESSMENT_RAG_QA_TIMEOUT_MS ?? '30000', 10);
 
+  const disableReasoning = env.ASSESSMENT_RAG_QA_DISABLE_REASONING?.trim().toLowerCase() === 'true';
+
   return {
     baseUrl,
     apiKey,
@@ -152,6 +169,7 @@ export function readQaLiveConfigFromEnv(env: NodeJS.ProcessEnv): QaLiveAdapterCo
     maxCostUsd: Number.isFinite(maxCostUsd) && maxCostUsd > 0 ? maxCostUsd : 0.5,
     timeoutMs: Number.isFinite(timeoutMs) && timeoutMs >= 1000 ? timeoutMs : 30_000,
     allowLoopbackHttp: false,
+    disableReasoning,
   };
 }
 
@@ -200,11 +218,13 @@ export function createQaLiveOpenAiAdapter(config: QaLiveAdapterConfig): {
         body: JSON.stringify({
           model,
           temperature: 0,
+          max_tokens: 3000,
+          ...(config.disableReasoning ? { reasoning: { enabled: false } } : {}),
           response_format: { type: 'json_object' },
           messages: [
             {
               role: 'system',
-              content: `${prompt.system}\nReturn strict JSON: {"ratings":[...]} with at most 8 ratings.`,
+              content: `${prompt.system}\n${RAG_JSON_SCHEMA_INSTRUCTION}`,
             },
             { role: 'user', content: prompt.user },
           ],
@@ -216,12 +236,12 @@ export function createQaLiveOpenAiAdapter(config: QaLiveAdapterConfig): {
       }
 
       const rawBytes = Buffer.from(await response.arrayBuffer());
-      if (rawBytes.byteLength > MAX_RESPONSE_BYTES) {
+      if (rawBytes.byteLength > MAX_RAG_RESPONSE_BYTES) {
         throw new Error('QA provider response exceeded 256 KiB cap');
       }
 
       const parsedResponse = chatCompletionResponseSchema.parse(
-        JSON.parse(rawBytes.toString('utf8')),
+        JSON.parse(rawBytes.toString('utf8').trim()),
       );
       const totalTokens =
         parsedResponse.usage?.total_tokens ??

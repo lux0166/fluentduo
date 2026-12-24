@@ -113,6 +113,9 @@ export class Database implements SqlClient, OnApplicationShutdown {
   query<T extends object = Record<string, unknown>>(sql: string, values: readonly unknown[] = []) {
     return this.pool.query<T & QueryResultRow>(sql, [...values]);
   }
+  getPool(): Pool {
+    return this.pool;
+  }
   poolSnapshot() {
     return {
       total: this.pool.totalCount,
