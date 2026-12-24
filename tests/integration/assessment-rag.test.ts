@@ -847,6 +847,7 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
     assert.equal(ragBody.status, 'complete');
     assert.equal(ragBody.decision_confirmed, false);
     assert.equal(Array.isArray(ragBody.slots) ? ragBody.slots.length : 0, 2);
+    assert.deepEqual(ragBody.feedback, []);
 
     // Feedback before teacher confirmation is rejected (409)
     const fbBeforeConfirm = await tutorClient.request(
@@ -950,6 +951,53 @@ test('PR 4: API enforces off-mode 404, observation gate, RBAC isolation, idempot
       { 'Idempotency-Key': randomUUID() },
     );
     assert.equal(fbStale.status, 409);
+
+    // GET /assessment-rag hydrates latest teacher feedback revision per (task_id, criterion) so post-reload edits succeed
+    const hydratedView = await tutorClient.request(
+      'GET',
+      `/api/v1/lessons/${fx.lessonId}/assessment-rag`,
+    );
+    assert.equal(hydratedView.status, 200);
+    const hydratedBody = objectBody(hydratedView.body);
+    const hydratedFeedback = hydratedBody.feedback as Array<{
+      feedback_id: string;
+      task_id: string;
+      criterion: string;
+      teacher_score: number;
+      error_tag: string;
+      rationale: string;
+      revision: number;
+      state: string;
+      updated_at: string;
+    }>;
+    assert.equal(hydratedFeedback.length, 1);
+    assert.equal(hydratedFeedback[0]?.feedback_id, fbOkBody.feedback_id);
+    assert.equal(hydratedFeedback[0]?.task_id, 'task1');
+    assert.equal(hydratedFeedback[0]?.criterion, 'task_achievement');
+    assert.equal(hydratedFeedback[0]?.revision, 2);
+    assert.equal(hydratedFeedback[0]?.teacher_score, 65);
+    assert.equal(hydratedFeedback[0]?.error_tag, 'missing_time');
+    assert.equal(hydratedFeedback[0]?.rationale, fbPayload.rationale);
+    assert.equal(hydratedFeedback[0]?.state, 'recorded');
+    assert.ok(!Number.isNaN(Date.parse(hydratedFeedback[0]?.updated_at ?? '')));
+
+    const fbAfterReload = await tutorClient.request(
+      'POST',
+      `/api/v1/lessons/${fx.lessonId}/assessment-feedback`,
+      {
+        evidence_version: 2,
+        comparison_key: compKey,
+        task_id: 'task1',
+        criterion: 'task_achievement',
+        teacher_score: 62,
+        error_tag: 'missing_time',
+        rationale: 'Updated after reload using hydrated revision 2.',
+        expected_revision: hydratedFeedback[0]?.revision,
+      },
+      { 'Idempotency-Key': randomUUID() },
+    );
+    assert.equal(fbAfterReload.status, 201);
+    assert.equal(objectBody(fbAfterReload.body).revision, 3);
 
     // 3) Self-review by author is strictly rejected (403) even though author is in reviewer allowlist
     const selfReview = await tutorClient.request(

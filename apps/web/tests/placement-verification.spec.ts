@@ -425,6 +425,20 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   let ragRevoked = false;
   let ragRequests = 0;
   let feedbackPosts = 0;
+  const savedFeedbackByPair = new Map<
+    string,
+    {
+      feedback_id: string;
+      task_id: string;
+      criterion: string;
+      teacher_score: number;
+      error_tag: string;
+      rationale: string;
+      revision: number;
+      state: 'recorded';
+      updated_at: string;
+    }
+  >();
 
   const created_at = new Date().toISOString();
   const starts_at = new Date(Date.now() - 5 * 60000).toISOString();
@@ -637,6 +651,7 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
         comparison_key: compKey,
         evidence_version: 2,
         decision_confirmed: true,
+        feedback: [...savedFeedbackByPair.values()],
         slots: [
           {
             slot: 'A',
@@ -674,6 +689,26 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
                 abstain_code: ragRevoked ? 'insufficient_source' : null,
                 needs_review: true,
               },
+              {
+                task_id: 'task2',
+                criterion: 'task_achievement',
+                score: 84,
+                evidence_kind: 'cited',
+                quotes: ['Move sync.'],
+                guidance: [
+                  {
+                    chunk_id: id(34),
+                    source_id: id(35),
+                    source_key: 'RULE-T2-TA',
+                    version: 1,
+                    kind: 'rule',
+                    body: 'Đủ đề xuất, lý do và bước tiếp theo.',
+                  },
+                ],
+                reason: 'Đủ các ý chính của đề bài.',
+                abstain_code: null,
+                needs_review: false,
+              },
             ],
           },
         ],
@@ -681,11 +716,38 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
     }
     if (path === '/lessons/' + lesson + '/assessment-feedback' && req.method() === 'POST') {
       expect(req.headers()['idempotency-key']).toBeTruthy();
+      const body = req.postDataJSON() as {
+        task_id: string;
+        criterion: string;
+        teacher_score: number;
+        error_tag: string;
+        rationale: string;
+        expected_revision: number;
+      };
+      const key = `${body.task_id}:${body.criterion}`;
+      const prior = savedFeedbackByPair.get(key);
+      const currentRev = prior?.revision ?? 0;
+      if (body.expected_revision !== currentRev) {
+        return reply({ code: 'VERSION_CONFLICT' }, 409);
+      }
       feedbackPosts += 1;
+      const nextRev = currentRev + 1;
+      const record = {
+        feedback_id: id(40 + feedbackPosts),
+        task_id: body.task_id,
+        criterion: body.criterion,
+        teacher_score: body.teacher_score,
+        error_tag: body.error_tag,
+        rationale: body.rationale,
+        revision: nextRev,
+        state: 'recorded' as const,
+        updated_at: new Date().toISOString(),
+      };
+      savedFeedbackByPair.set(key, record);
       return reply(
         {
-          feedback_id: id(40),
-          revision: feedbackPosts,
+          feedback_id: record.feedback_id,
+          revision: nextRev,
           state: 'recorded',
           example_review_id: null,
           example_verdict: null,
@@ -709,7 +771,7 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   await expect(page.getByTestId('assessment-rag-qa-panel')).toHaveCount(0);
   expect(ragRequests).toBe(0);
 
-  // 2) Flag ON -> displays academic calibration matrix, opens inspector sheet, and saves separate feedback
+  // 2) Flag ON -> displays academic calibration matrix, contextual defaults, >=44px sheet buttons, and post-reload revision hydration
   ragPreviewEnabled = true;
   await page.reload();
   const ragBox = page.getByTestId('assessment-rag-qa-panel');
@@ -724,18 +786,60 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   await ragBox.getByTestId('rag-matrix-cell-task1-task_achievement').click();
   const inspectorSheet = page.getByTestId('assessment-rag-inspector-sheet');
   await expect(inspectorSheet).toBeVisible();
-  await inspectorSheet
-    .getByTestId('assessment-rag-feedback-form')
-    .locator('textarea')
-    .fill('Thiếu giờ họp cụ thể trong toàn văn.');
+  const feedbackForm = inspectorSheet.getByTestId('assessment-rag-feedback-form');
+  await expect(feedbackForm.locator('input[type="number"]')).toHaveValue('64');
+  await expect(feedbackForm.locator('select')).toHaveValue('other');
+
+  // Verify all interactive buttons inside Sheet satisfy >= 44px touch target
+  const smallSheetButtons = await inspectorSheet.evaluate((el) =>
+    Array.from(el.querySelectorAll('button'))
+      .map((b) => Math.round(b.getBoundingClientRect().height))
+      .filter((h) => h > 0 && h < 44),
+  );
+  expect(smallSheetButtons).toEqual([]);
+
+  await feedbackForm.locator('select').selectOption('missing_time');
+  await feedbackForm.locator('textarea').fill('Thiếu giờ họp cụ thể trong toàn văn.');
   await inspectorSheet.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
   await expect(inspectorSheet).toContainText('Đã lưu nhận xét thử nghiệm (bản 1)');
+  await expect(inspectorSheet.getByTestId('assessment-rag-saved-revision')).toContainText(
+    'Đã lưu bản 1',
+  );
   expect(feedbackPosts).toBe(1);
 
-  // 3) Revoked source -> stale badge, citation removed immediately
+  // Switching to Bài 2 · TA must use contextual default (84 / other) with clean rationale
+  await inspectorSheet.getByRole('button', { name: 'Bài 2', exact: true }).click();
+  await expect(feedbackForm.locator('input[type="number"]')).toHaveValue('84');
+  await expect(feedbackForm.locator('select')).toHaveValue('other');
+  await expect(feedbackForm.locator('textarea')).toHaveValue('');
+
+  // Reload page -> saved rev 1 hydrates and allows updating to rev 2 without 409 VERSION_CONFLICT
+  await page.reload();
+  await expect(ragBox.getByTestId('rag-matrix-saved-task1-task_achievement')).toContainText(
+    'Đã lưu v1',
+  );
+  await ragBox.getByTestId('rag-matrix-cell-task1-task_achievement').click();
+  await expect(inspectorSheet).toBeVisible();
+  await expect(inspectorSheet.getByTestId('assessment-rag-saved-revision')).toContainText(
+    'Đã lưu bản 1',
+  );
+  await expect(feedbackForm.locator('input[type="number"]')).toHaveValue('64');
+  await expect(feedbackForm.locator('select')).toHaveValue('missing_time');
+  await expect(feedbackForm.locator('textarea')).toHaveValue(
+    'Thiếu giờ họp cụ thể trong toàn văn.',
+  );
+  await feedbackForm.locator('input[type="number"]').fill('62');
+  await feedbackForm.locator('textarea').fill('Cập nhật bản 2 sau khi tải lại trang.');
+  await inspectorSheet.getByRole('button', { name: 'Lưu nhận xét thử nghiệm' }).click();
+  await expect(inspectorSheet).toContainText('Đã lưu nhận xét thử nghiệm (bản 2)');
+  expect(feedbackPosts).toBe(2);
+
+  // 3) Revoked source -> stale badge, citation removed immediately, subtle stale hint shown in Sheet
   ragRevoked = true;
   await page.reload();
   await expect(ragBox).toContainText('Đã cũ hoặc thu hồi căn cứ');
   await expect(ragBox).toContainText('Không có căn cứ hiệu lực.');
   await expect(ragBox).not.toContainText('[E1 v1]');
+  await ragBox.getByTestId('rag-matrix-cell-task1-task_achievement').click();
+  await expect(inspectorSheet.getByTestId('assessment-rag-stale-feedback-hint')).toBeVisible();
 });

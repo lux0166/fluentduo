@@ -7,7 +7,7 @@ import {
   IconFileText,
   IconScale,
 } from '@tabler/icons-react';
-import { request, useAction, useLoad, type Output } from './api';
+import { ApiError, request, useAction, useLoad, type Output } from './api';
 import { errorMessage } from './copy';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,24 @@ type CriterionKey = 'task_achievement' | 'coherence' | 'lexical_resource' | 'gra
 type TaskId = 'task1' | 'task2';
 type CriterionRating = AssessmentRagView['slots'][number]['ratings'][number];
 type GuidanceCitation = CriterionRating['guidance'][number];
+type AssessmentRagFeedbackEntry = AssessmentRagView['feedback'][number];
+
+export interface SavedFeedbackSnapshot {
+  feedback_id: string;
+  task_id: TaskId;
+  criterion: CriterionKey;
+  teacher_score: number;
+  error_tag: string;
+  rationale: string;
+  revision: number;
+  state: AssessmentRagFeedbackEntry['state'];
+}
+
+export interface FeedbackDraft {
+  teacherScore: string;
+  errorTag: string;
+  rationale: string;
+}
 
 const CRITERIA_ORDER: readonly CriterionKey[] = [
   'task_achievement',
@@ -94,6 +112,76 @@ function pairKey(taskId: TaskId, criterion: CriterionKey): string {
 
 function clampScore(score: number): number {
   return Math.max(0, Math.min(100, score));
+}
+
+export function parseTeacherScore(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 ? parsed : null;
+}
+
+export function buildFeedbackMap(
+  view: AssessmentRagView,
+  localSaved?: Readonly<Record<string, SavedFeedbackSnapshot>>,
+): Map<string, SavedFeedbackSnapshot> {
+  const merged = new Map<string, SavedFeedbackSnapshot>();
+  for (const entry of view.feedback ?? []) {
+    const key = pairKey(entry.task_id, entry.criterion);
+    const existing = merged.get(key);
+    if (!existing || entry.revision > existing.revision) {
+      merged.set(key, {
+        feedback_id: entry.feedback_id,
+        task_id: entry.task_id,
+        criterion: entry.criterion,
+        teacher_score: entry.teacher_score,
+        error_tag: entry.error_tag,
+        rationale: entry.rationale,
+        revision: entry.revision,
+        state: entry.state,
+      });
+    }
+  }
+  if (localSaved) {
+    for (const [key, entry] of Object.entries(localSaved)) {
+      const existing = merged.get(key);
+      if (!existing || entry.revision > existing.revision) {
+        merged.set(key, entry);
+      }
+    }
+  }
+  return merged;
+}
+
+export function defaultFeedbackDraft(cell: PairedCriterionSummary | null): FeedbackDraft {
+  const scores = [cell?.slotA?.rating.score ?? null, cell?.slotB?.rating.score ?? null].filter(
+    (value): value is number => value !== null,
+  );
+  const teacherScore =
+    scores.length > 0
+      ? String(Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length))
+      : '';
+  return {
+    teacherScore,
+    errorTag: 'other',
+    rationale: '',
+  };
+}
+
+export function resolveFeedbackFormValues(
+  cell: PairedCriterionSummary | null,
+  saved: SavedFeedbackSnapshot | null,
+  draft: FeedbackDraft | undefined,
+): FeedbackDraft {
+  if (draft) return draft;
+  if (saved) {
+    return {
+      teacherScore: String(saved.teacher_score),
+      errorTag: saved.error_tag,
+      rationale: saved.rationale,
+    };
+  }
+  return defaultFeedbackDraft(cell);
 }
 
 interface PairedCriterionSummary {
@@ -295,18 +383,21 @@ function QuoteBlock({
 export function AssessmentRagContent({
   view,
   selectedKey,
+  savedFeedbackByPair,
   onSelectPair,
   onOpenInspector,
   feedbackControls,
 }: {
   view: AssessmentRagView;
   selectedKey?: string;
+  savedFeedbackByPair?: ReadonlyMap<string, SavedFeedbackSnapshot>;
   onSelectPair?: (taskId: TaskId, criterion: CriterionKey) => void;
   onOpenInspector?: (taskId: TaskId, criterion: CriterionKey) => void;
   feedbackControls?: ReactNode;
 }) {
   const matrix = buildPairedMatrix(view);
   const byKey = new Map(matrix.map((item) => [pairKey(item.taskId, item.criterion), item]));
+  const feedbackMap = savedFeedbackByPair ?? buildFeedbackMap(view);
 
   const defaultFocused =
     matrix.find((m) => m.needsReview) ??
@@ -442,15 +533,22 @@ export function AssessmentRagContent({
       {/* Compact 4x2 Calibration Matrix */}
       {totalCells > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs tabular-nums">
+          <table className="w-full min-w-[560px] border-collapse text-left text-xs tabular-nums">
             <caption className="sr-only">Ma trận điểm đối chiếu theo tiêu chí và bài viết</caption>
             <thead>
               <tr className="border-b border-border bg-muted/15 text-[11px] text-muted-foreground">
-                <th scope="col" className="px-4 py-2 font-semibold text-foreground">
+                <th
+                  scope="col"
+                  className="w-[168px] whitespace-nowrap px-3 py-2 font-semibold text-foreground sm:px-4"
+                >
                   Tiêu chí
                 </th>
                 {visibleTasks.map((tId) => (
-                  <th key={tId} scope="col" className="px-3 py-2 font-semibold text-foreground">
+                  <th
+                    key={tId}
+                    scope="col"
+                    className="min-w-[192px] whitespace-nowrap px-3 py-2 font-semibold text-foreground"
+                  >
                     <span>{TASK_META[tId].short}</span>
                     <span className="ml-1.5 font-normal text-muted-foreground">
                       ({slotBLabel ? `${slotALabel} / ${slotBLabel}` : slotALabel})
@@ -466,16 +564,22 @@ export function AssessmentRagContent({
                 const meta = CRITERION_META[criterion];
                 return (
                   <tr key={criterion} className="transition-colors hover:bg-muted/15">
-                    <th scope="row" className="px-4 py-2 align-middle font-medium text-foreground">
+                    <th
+                      scope="row"
+                      className="whitespace-nowrap px-3 py-2 align-middle font-medium text-foreground sm:px-4"
+                    >
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex min-w-9 justify-center rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
+                        <span className="inline-flex min-w-9 shrink-0 justify-center rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
                           {meta.code}
                         </span>
-                        <span className="text-xs font-medium text-foreground">{meta.label}</span>
+                        <span className="whitespace-nowrap text-xs font-medium text-foreground">
+                          {meta.label}
+                        </span>
                       </div>
                     </th>
                     {visibleTasks.map((tId) => {
-                      const cell = byKey.get(pairKey(tId, criterion));
+                      const cellKey = pairKey(tId, criterion);
+                      const cell = byKey.get(cellKey);
                       if (!cell) {
                         return (
                           <td key={tId} className="px-3 py-2 text-muted-foreground">
@@ -492,6 +596,7 @@ export function AssessmentRagContent({
                           ? `${scoreA ?? '—'} / ${scoreB ?? '—'}`
                           : `${scoreA ?? '—'}/100`;
                       const citeCodes = cell.guidance.map((g) => `[${g.source_key} v${g.version}]`);
+                      const saved = feedbackMap.get(cellKey);
 
                       return (
                         <td key={tId} className="px-2 py-1.5 align-middle">
@@ -510,20 +615,22 @@ export function AssessmentRagContent({
                                   : 'border-transparent hover:border-border hover:bg-muted/35'
                             }`}
                           >
-                            <div className="flex w-full flex-wrap items-center justify-between gap-1.5">
-                              <span className="text-xs font-semibold text-foreground">
+                            <div className="flex w-full items-center justify-between gap-1.5">
+                              <span className="whitespace-nowrap text-xs font-semibold text-foreground">
                                 {scoreText}
                               </span>
                               {cell.needsReview ? (
-                                <Badge variant="warning">Cần xem lại</Badge>
+                                <Badge variant="warning" className="shrink-0">
+                                  Cần xem lại
+                                </Badge>
                               ) : cell.gap !== null && cell.gap > 0 ? (
-                                <span className="font-mono text-[11px] text-muted-foreground">
+                                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
                                   Δ{cell.gap}
                                 </span>
                               ) : (
                                 <IconCheck
                                   size={13}
-                                  className="text-status-success-fg"
+                                  className="shrink-0 text-status-success-fg"
                                   aria-hidden="true"
                                 />
                               )}
@@ -537,14 +644,14 @@ export function AssessmentRagContent({
 
                             <div className="flex flex-wrap items-center gap-1">
                               {citeCodes.length === 0 ? (
-                                <span className="text-[11px] text-status-warning-fg">
+                                <span className="whitespace-nowrap text-[11px] text-status-warning-fg">
                                   Không có căn cứ hiệu lực
                                 </span>
                               ) : (
                                 citeCodes.slice(0, 2).map((code) => (
                                   <code
                                     key={code}
-                                    className="rounded bg-muted/70 px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+                                    className="whitespace-nowrap rounded bg-muted/70 px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
                                   >
                                     {code}
                                   </code>
@@ -553,6 +660,14 @@ export function AssessmentRagContent({
                               {citeCodes.length > 2 && (
                                 <span className="font-mono text-[10px] text-muted-foreground">
                                   +{citeCodes.length - 2}
+                                </span>
+                              )}
+                              {saved && (
+                                <span
+                                  className="ml-auto whitespace-nowrap rounded border border-status-success-border bg-status-success-bg px-1.5 py-0.5 font-mono text-[10px] font-medium text-status-success-fg"
+                                  data-testid={`rag-matrix-saved-${tId}-${criterion}`}
+                                >
+                                  Đã lưu v{saved.revision}
                                 </span>
                               )}
                             </div>
@@ -664,10 +779,10 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
   const [hasExplicitSelection, setHasExplicitSelection] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const [teacherScore, setTeacherScore] = useState('65');
-  const [errorTag, setErrorTag] = useState('missing_time');
-  const [rationale, setRationale] = useState('');
-  const [revisionByPair, setRevisionByPair] = useState<Record<string, number>>({});
+  const [draftsByScopedKey, setDraftsByScopedKey] = useState<Record<string, FeedbackDraft>>({});
+  const [localSavedByScopedKey, setLocalSavedByScopedKey] = useState<
+    Record<string, SavedFeedbackSnapshot>
+  >({});
   const [savedNotice, setSavedNotice] = useState('');
 
   if (result.state === 'loading') {
@@ -700,9 +815,39 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
     ? selectedCriterion
     : (defaultFocused?.criterion ?? 'task_achievement');
   const activeKey = pairKey(activeTask, activeCriterion);
+  const activeScopedKey = `${lessonId}:${activeKey}`;
   const activeCell =
     matrix.find((m) => m.taskId === activeTask && m.criterion === activeCriterion) ??
     defaultFocused;
+
+  const lessonLocalSaved: Record<string, SavedFeedbackSnapshot> = {};
+  const lessonPrefix = `${lessonId}:`;
+  for (const [k, entry] of Object.entries(localSavedByScopedKey)) {
+    if (k.startsWith(lessonPrefix)) {
+      lessonLocalSaved[k.slice(lessonPrefix.length)] = entry;
+    }
+  }
+  const savedFeedbackByPair = buildFeedbackMap(view, lessonLocalSaved);
+  const activeSavedFeedback = savedFeedbackByPair.get(activeKey) ?? null;
+  const formValues = resolveFeedbackFormValues(
+    activeCell,
+    activeSavedFeedback,
+    draftsByScopedKey[activeScopedKey],
+  );
+  const parsedScore = parseTeacherScore(formValues.teacherScore);
+  const hasKnownErrorTag = ERROR_TAG_OPTIONS.some((opt) => opt.value === formValues.errorTag);
+
+  function updateDraft(patch: Partial<FeedbackDraft>) {
+    setSavedNotice('');
+    saveFeedback.clearError();
+    setDraftsByScopedKey((prev) => ({
+      ...prev,
+      [activeScopedKey]: {
+        ...(prev[activeScopedKey] ?? formValues),
+        ...patch,
+      },
+    }));
+  }
 
   function selectPair(taskId: TaskId, criterion: CriterionKey, openSheet: boolean) {
     setSelectedTask(taskId);
@@ -716,37 +861,67 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
   function handleSaveFeedback(event: FormEvent) {
     event.preventDefault();
     if (!view.comparison_key) return;
-    const score = Number.parseInt(teacherScore, 10);
-    if (!Number.isInteger(score) || score < 0 || score > 100) return;
+    if (parsedScore === null) return;
+    const trimmedTag = formValues.errorTag.trim();
+    const trimmedRationale = formValues.rationale.trim();
+    if (!trimmedTag || trimmedRationale.length < 3) return;
+
     setSavedNotice('');
-    const currentPairKey = pairKey(activeTask, activeCriterion);
-    const expectedRevision = revisionByPair[currentPairKey] ?? 0;
+    const currentTask = activeTask;
+    const currentCriterion = activeCriterion;
+    const currentScopedKey = `${lessonId}:${pairKey(currentTask, currentCriterion)}`;
+    const expectedRevision = activeSavedFeedback?.revision ?? 0;
 
     void saveFeedback.run(
       async () => {
-        const res = await saveFeedback.send<{ feedback_id: string; revision: number }>(
+        const res = await saveFeedback.send<{
+          feedback_id: string;
+          revision: number;
+          state: AssessmentRagFeedbackEntry['state'];
+        }>(
           `/lessons/${encodeURIComponent(lessonId)}/assessment-feedback`,
           {
             method: 'POST',
             body: {
               evidence_version: view.evidence_version,
               comparison_key: view.comparison_key,
-              task_id: activeTask,
-              criterion: activeCriterion,
-              teacher_score: score,
-              error_tag: errorTag.trim(),
-              rationale: rationale.trim(),
+              task_id: currentTask,
+              criterion: currentCriterion,
+              teacher_score: parsedScore,
+              error_tag: trimmedTag,
+              rationale: trimmedRationale,
               expected_revision: expectedRevision,
             },
           },
           true,
         );
-        setRevisionByPair((prev) => ({ ...prev, [currentPairKey]: res.revision }));
-        setRationale('');
+        setLocalSavedByScopedKey((prev) => ({
+          ...prev,
+          [currentScopedKey]: {
+            feedback_id: res.feedback_id,
+            task_id: currentTask,
+            criterion: currentCriterion,
+            teacher_score: parsedScore,
+            error_tag: trimmedTag,
+            rationale: trimmedRationale,
+            revision: res.revision,
+            state: res.state,
+          },
+        }));
+        setDraftsByScopedKey((prev) => {
+          const next = { ...prev };
+          delete next[currentScopedKey];
+          return next;
+        });
         setSavedNotice(`Đã lưu nhận xét thử nghiệm (bản ${res.revision}) · không đổi điểm chính.`);
         reload();
       },
-      (caught) => errorMessage(caught),
+      (caught) => {
+        if (caught instanceof ApiError && caught.code === 'VERSION_CONFLICT') {
+          reload();
+        }
+        return errorMessage(caught);
+      },
     );
   }
 
@@ -755,6 +930,7 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
       <AssessmentRagContent
         view={view}
         selectedKey={activeKey}
+        savedFeedbackByPair={savedFeedbackByPair}
         onSelectPair={(t, c) => selectPair(t, c, false)}
         onOpenInspector={(t, c) => selectPair(t, c, true)}
       />
@@ -788,11 +964,12 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                   <button
                     key={tId}
                     type="button"
+                    aria-pressed={activeTask === tId}
                     onClick={() => selectPair(tId, activeCriterion, true)}
-                    className={`min-h-9 flex-1 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors ${
+                    className={`min-h-11 flex-1 cursor-pointer rounded-md border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       activeTask === tId
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-background text-muted-foreground hover:text-foreground'
+                        ? 'border-primary/70 bg-primary/10 font-semibold text-foreground shadow-xs'
+                        : 'border-border/80 bg-background font-medium text-muted-foreground hover:border-border hover:text-foreground'
                     }`}
                   >
                     {TASK_META[tId].short}
@@ -807,10 +984,11 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                     <button
                       key={crit}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => selectPair(activeTask, crit, true)}
-                      className={`flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 font-mono text-xs font-semibold transition-colors ${
+                      className={`flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 font-mono text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         active
-                          ? 'border-primary bg-primary/10 text-foreground'
+                          ? 'border-primary/70 bg-primary/10 text-foreground shadow-xs'
                           : 'border-border bg-background text-muted-foreground hover:text-foreground'
                       }`}
                     >
@@ -929,10 +1107,28 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                 className="flex flex-col gap-3 border-t border-border pt-4"
                 data-testid="assessment-rag-feedback-form"
               >
-                <span className="text-xs font-semibold text-foreground">
-                  Nhận xét QA · {TASK_META[activeTask].short} ·{' '}
-                  {CRITERION_META[activeCriterion].code}
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    Nhận xét QA · {TASK_META[activeTask].short} ·{' '}
+                    {CRITERION_META[activeCriterion].code}
+                  </span>
+                  {activeSavedFeedback && (
+                    <Badge variant="success" data-testid="assessment-rag-saved-revision">
+                      Đã lưu bản {activeSavedFeedback.revision}
+                    </Badge>
+                  )}
+                </div>
+
+                {(view.status === 'stale' || activeCell?.revokedOrAbstained) && (
+                  <p
+                    className="m-0 rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs text-status-warning-fg"
+                    data-testid="assessment-rag-stale-feedback-hint"
+                  >
+                    {view.status === 'stale'
+                      ? 'Lưu ý: căn cứ lượt chấm này đã cũ hoặc bị thu hồi.'
+                      : 'Lưu ý: tiêu chí này chưa có điểm từ mô hình.'}
+                  </p>
+                )}
 
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
@@ -941,18 +1137,22 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                       type="number"
                       min={0}
                       max={100}
+                      placeholder="0–100"
                       className="min-h-11 rounded-md border border-input bg-background px-2.5 text-sm tabular-nums"
-                      value={teacherScore}
-                      onChange={(e) => setTeacherScore(e.target.value)}
+                      value={formValues.teacherScore}
+                      onChange={(e) => updateDraft({ teacherScore: e.target.value })}
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
                     <span>Nhóm lỗi</span>
                     <select
                       className="min-h-11 rounded-md border border-input bg-background px-2.5 text-xs"
-                      value={errorTag}
-                      onChange={(e) => setErrorTag(e.target.value)}
+                      value={formValues.errorTag}
+                      onChange={(e) => updateDraft({ errorTag: e.target.value })}
                     >
+                      {!hasKnownErrorTag && formValues.errorTag && (
+                        <option value={formValues.errorTag}>{formValues.errorTag}</option>
+                      )}
                       {ERROR_TAG_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
@@ -967,8 +1167,8 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                   <textarea
                     rows={3}
                     className="rounded-md border border-input bg-background p-2.5 text-sm leading-relaxed"
-                    value={rationale}
-                    onChange={(e) => setRationale(e.target.value)}
+                    value={formValues.rationale}
+                    onChange={(e) => updateDraft({ rationale: e.target.value })}
                     placeholder="Ghi ngắn gọn căn cứ hoặc yêu cầu thiếu..."
                   />
                 </label>
@@ -982,7 +1182,12 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                     variant="outline"
                     size="sm"
                     className="min-h-11"
-                    disabled={saveFeedback.busy || rationale.trim().length < 3}
+                    disabled={
+                      saveFeedback.busy ||
+                      parsedScore === null ||
+                      formValues.errorTag.trim().length === 0 ||
+                      formValues.rationale.trim().length < 3
+                    }
                   >
                     {saveFeedback.busy ? 'Đang lưu…' : 'Lưu nhận xét thử nghiệm'}
                   </Button>

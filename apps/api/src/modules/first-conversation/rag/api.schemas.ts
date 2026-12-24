@@ -37,6 +37,18 @@ export const assessmentRagSlotViewSchema = z.strictObject({
   ratings: z.array(assessmentRagCriterionViewSchema),
 });
 
+export const assessmentRagFeedbackViewSchema = z.strictObject({
+  feedback_id: uuid,
+  task_id: ragTaskIdSchema,
+  criterion: ragCriterionSchema,
+  teacher_score: z.int().min(0).max(100),
+  error_tag: z.string(),
+  rationale: z.string(),
+  revision: z.int().positive(),
+  state: z.enum(['recorded', 'blocked', 'superseded', 'revoked']),
+  updated_at: z.string().datetime(),
+});
+
 export const assessmentRagViewOutput = z.strictObject({
   run_id: uuid.nullable(),
   status: z.enum([
@@ -57,6 +69,7 @@ export const assessmentRagViewOutput = z.strictObject({
   evidence_version: z.int().min(0),
   decision_confirmed: z.boolean(),
   slots: z.array(assessmentRagSlotViewSchema),
+  feedback: z.array(assessmentRagFeedbackViewSchema),
 });
 
 export const assessmentFeedbackInput = z.strictObject({

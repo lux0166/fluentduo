@@ -44278,6 +44278,22 @@ export interface operations {
                                 needs_review: boolean;
                             }[];
                         }[];
+                        feedback: {
+                            /** Format: uuid */
+                            feedback_id: string;
+                            /** @enum {string} */
+                            task_id: "task1" | "task2";
+                            /** @enum {string} */
+                            criterion: "task_achievement" | "coherence" | "lexical_resource" | "grammar_accuracy";
+                            teacher_score: number;
+                            error_tag: string;
+                            rationale: string;
+                            revision: number;
+                            /** @enum {string} */
+                            state: "recorded" | "blocked" | "superseded" | "revoked";
+                            /** Format: date-time */
+                            updated_at: string;
+                        }[];
                     };
                 };
             };

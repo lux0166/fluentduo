@@ -223,6 +223,7 @@ export class AssessmentRagFeedbackService {
           evidence_version: decision?.evidence_version ?? revision,
           decision_confirmed: decision?.status === 'confirmed',
           slots: [],
+          feedback: [],
         });
       }
 
@@ -335,6 +336,33 @@ export class AssessmentRagFeedbackService {
         }),
       }));
 
+      const feedbackRows =
+        decision && decision.status === 'confirmed'
+          ? (
+              await tx.query<{
+                feedback_id: string;
+                task_id: RagTaskId;
+                criterion: RagCriterion;
+                teacher_score: number;
+                error_tag: string;
+                rationale: string;
+                revision: number;
+                state: 'recorded' | 'blocked' | 'superseded' | 'revoked';
+                created_at: Date;
+              }>(
+                `SELECT DISTINCT ON (task_id, criterion)
+                        id AS feedback_id, task_id, criterion, teacher_score,
+                        error_tag, rationale, revision, state, created_at
+                 FROM assessment_feedback
+                 WHERE scope_id = $1
+                   AND decision_id = $2
+                   AND teacher_id = $3
+                 ORDER BY task_id ASC, criterion ASC, revision DESC`,
+                [scope, decision.id, actor.id],
+              )
+            ).rows
+          : [];
+
       return assessmentRagViewOutput.parse({
         run_id: run.id,
         status: effectiveStatus,
@@ -346,6 +374,20 @@ export class AssessmentRagFeedbackService {
         evidence_version: decision?.evidence_version ?? revision,
         decision_confirmed: decision?.status === 'confirmed',
         slots,
+        feedback: feedbackRows.map((row) => ({
+          feedback_id: row.feedback_id,
+          task_id: row.task_id,
+          criterion: row.criterion,
+          teacher_score: row.teacher_score,
+          error_tag: row.error_tag,
+          rationale: row.rationale,
+          revision: row.revision,
+          state: row.state,
+          updated_at:
+            row.created_at instanceof Date
+              ? row.created_at.toISOString()
+              : new Date(row.created_at).toISOString(),
+        })),
       });
     });
   }
