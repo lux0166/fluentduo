@@ -793,9 +793,9 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   await expect(feedbackForm.locator('select')).toHaveValue('other');
 
   // Sparse matrix disables missing criteria (CC/LR/GRA) so Sheet never shows mismatched criterion data
-  await expect(inspectorSheet.getByRole('button', { name: 'CC', exact: true })).toBeDisabled();
-  await expect(inspectorSheet.getByRole('button', { name: 'LR', exact: true })).toBeDisabled();
-  await expect(inspectorSheet.getByRole('button', { name: 'GRA', exact: true })).toBeDisabled();
+  await expect(inspectorSheet.getByRole('radio', { name: 'CC', exact: true })).toBeDisabled();
+  await expect(inspectorSheet.getByRole('radio', { name: 'LR', exact: true })).toBeDisabled();
+  await expect(inspectorSheet.getByRole('radio', { name: 'GRA', exact: true })).toBeDisabled();
 
   // Verify all interactive buttons inside Sheet satisfy >= 44px touch target
   const smallSheetButtons = await inspectorSheet.evaluate((el) =>
@@ -815,7 +815,7 @@ test('QA RAG preview panel stays hidden when flag is off, displays citations/fee
   expect(feedbackPosts).toBe(1);
 
   // Switching to Bài 2 · TA must use contextual default (84 / other) with clean rationale
-  await inspectorSheet.getByRole('button', { name: 'Bài 2', exact: true }).click();
+  await inspectorSheet.getByRole('radio', { name: 'Bài 2', exact: true }).click();
   await expect(feedbackForm.locator('input[type="number"]')).toHaveValue('84');
   await expect(feedbackForm.locator('select')).toHaveValue('other');
   await expect(feedbackForm.locator('textarea')).toHaveValue('');

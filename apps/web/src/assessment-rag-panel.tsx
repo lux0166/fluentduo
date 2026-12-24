@@ -9,8 +9,21 @@ import {
 } from '@tabler/icons-react';
 import { ApiError, request, useAction, useLoad, type Output } from './api';
 import { errorMessage } from './copy';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Progress } from '@/components/ui/progress';
+import { Separator } from '@/components/ui/separator';
 import {
   Sheet,
   SheetContent,
@@ -18,6 +31,19 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { cn } from '@/lib/utils';
 import { Notice } from './ui';
 
 export type AssessmentRagView = Output<'/api/v1/lessons/{id}/assessment-rag'>;
@@ -295,75 +321,23 @@ export function buildPairedMatrix(view: AssessmentRagView): PairedCriterionSumma
   return items;
 }
 
-function CalibrationScaleBar({
-  scoreA,
-  scoreB,
-  needsReview,
-}: {
-  scoreA: number | null;
-  scoreB: number | null;
-  needsReview: boolean;
-}) {
-  if (scoreA === null && scoreB === null) {
-    return (
-      <div className="h-1.5 w-full rounded-full bg-status-warning-border/45" aria-hidden="true" />
-    );
-  }
-  const values = [scoreA, scoreB].filter((v): v is number => v !== null).map(clampScore);
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  return (
-    <div className="relative h-1.5 w-full rounded-full bg-muted" aria-hidden="true">
-      <div
-        className={`absolute inset-y-0 left-0 rounded-full ${
-          needsReview ? 'bg-status-warning-fg/40' : 'bg-primary/25'
-        }`}
-        style={{ width: `${high}%` }}
-      />
-      {values.length === 2 && high > low && (
-        <div
-          className={`absolute inset-y-0 rounded-full ${
-            needsReview ? 'bg-status-warning-fg' : 'bg-primary'
-          }`}
-          style={{ left: `${low}%`, width: `${Math.max(2, high - low)}%` }}
-        />
-      )}
-      {scoreA !== null && (
-        <span
-          className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-primary"
-          style={{ left: `${clampScore(scoreA)}%` }}
-        />
-      )}
-      {scoreB !== null && (
-        <span
-          className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-chart-3"
-          style={{ left: `${clampScore(scoreB)}%` }}
-        />
-      )}
-    </div>
-  );
-}
-
 function GuidanceList({ guidance }: { guidance: readonly GuidanceCitation[] }) {
   if (guidance.length === 0) {
     return (
-      <div className="rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs text-status-warning-fg">
-        Không có căn cứ hiệu lực.
-      </div>
+      <Alert variant="warning" className="px-3 py-2 text-xs">
+        <AlertDescription className="text-xs">Không có căn cứ hiệu lực.</AlertDescription>
+      </Alert>
     );
   }
   return (
     <div className="flex flex-col gap-2">
       {guidance.map((g) => (
-        <div
-          key={g.chunk_id}
-          className="flex flex-col gap-1 rounded-lg border border-border bg-background px-3 py-2 text-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div key={g.chunk_id} className="flex flex-col gap-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant={g.kind === 'rule' ? 'info' : 'secondary'}>
               {g.kind === 'rule' ? 'Quy tắc' : 'Ví dụ'}
             </Badge>
-            <code className="rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+            <code className="font-mono text-[11px] font-medium text-muted-foreground">
               [{g.source_key} v{g.version}]
             </code>
           </div>
@@ -388,7 +362,7 @@ function QuoteBlock({
           <blockquote
             key={idx}
             lang="en"
-            className="m-0 rounded-r-lg border-l-2 border-primary/70 bg-muted/35 px-3 py-2 text-xs italic leading-relaxed text-foreground"
+            className="m-0 border-l-2 border-border pl-3 text-xs italic leading-relaxed text-foreground"
           >
             “{q}”
           </blockquote>
@@ -397,7 +371,7 @@ function QuoteBlock({
     );
   }
   return (
-    <p className="m-0 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+    <p className="m-0 text-xs leading-relaxed text-muted-foreground">
       {evidenceKind === 'missing_requirement'
         ? 'Không thấy câu đáp ứng yêu cầu trong toàn bài.'
         : 'Chưa có câu trích hợp lệ.'}
@@ -433,12 +407,9 @@ export function AssessmentRagContent({
 
   const totalCells = matrix.length;
   const groundedCells = matrix.filter((m) => !m.revokedOrAbstained && m.guidance.length > 0).length;
-  const groundingPct = totalCells > 0 ? Math.round((groundedCells / totalCells) * 100) : 0;
   const reviewCount = matrix.filter((m) => m.needsReview).length;
   const gaps = matrix.map((m) => m.gap).filter((g): g is number => g !== null);
   const maxGap = gaps.length > 0 ? Math.max(...gaps) : null;
-  const meanGap =
-    gaps.length > 0 ? (gaps.reduce((sum, v) => sum + v, 0) / gaps.length).toFixed(1) : null;
   const statusInfo = STATUS_META[view.status];
 
   const hasTask1 = matrix.some((m) => m.taskId === 'task1');
@@ -456,160 +427,120 @@ export function AssessmentRagContent({
     : null;
 
   return (
-    <section
-      className="flex min-w-0 scroll-mt-20 flex-col overflow-hidden rounded-xl border border-border border-t-2 border-t-primary/80 bg-card shadow-sm"
+    <Card
+      className="scroll-mt-20 overflow-hidden shadow-none"
       aria-label="Đối chiếu căn cứ chấm QA"
       data-testid="assessment-rag-qa-panel"
     >
-      {/* Compact Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
+      <CardHeader className="items-center gap-3 px-4 py-3.5">
+        <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <IconScale size={16} className="shrink-0 text-primary" aria-hidden="true" />
-            <h4 className="m-0 text-sm font-semibold tracking-tight text-foreground">
-              Đối chiếu căn cứ
-            </h4>
+            <CardTitle className="flex items-center gap-1.5 text-sm">
+              <IconScale size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>Đối chiếu căn cứ</span>
+            </CardTitle>
             <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
           </div>
-          <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+          <CardDescription className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums">
             <span>{view.arm ? ARM_LABELS[view.arm] : 'QA'}</span>
-            {view.manifest_hash ? (
-              <span
-                className="font-mono text-[11px] tabular-nums"
-                title={`Snapshot: ${view.manifest_hash}`}
-              >
-                · #{view.manifest_hash.slice(0, 8)}
-              </span>
-            ) : null}
-          </p>
-        </div>
-        {focused && onOpenInspector && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-11 shrink-0"
-            data-testid="assessment-rag-open-inspector"
-            onClick={() => onOpenInspector(focused.taskId, focused.criterion)}
-          >
-            Chi tiết
-            <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-
-      {/* Quantitative Summary Strip */}
-      {totalCells > 0 && (
-        <div className="grid grid-cols-2 divide-y divide-border border-b border-border bg-background/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          <div className="flex flex-col gap-1 px-3.5 py-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Căn cứ</span>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground tabular-nums">
-                {groundedCells}/{totalCells}
-              </span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {groundingPct}%
-              </span>
-            </div>
-            <div className="h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              <div
-                className={`h-full rounded-full ${
-                  groundingPct === 100 ? 'bg-status-success-fg' : 'bg-status-warning-fg'
-                }`}
-                style={{ width: `${groundingPct}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-0.5 px-3.5 py-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Lệch |Δ|</span>
-            <span className="text-sm font-semibold text-foreground tabular-nums">
-              {maxGap !== null ? `Tối đa ${maxGap}` : '—'}
-            </span>
-            {meanGap !== null && (
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                TB {meanGap}
+            {view.manifest_hash && (
+              <span className="font-mono text-[11px]" title={`Snapshot: ${view.manifest_hash}`}>
+                #{view.manifest_hash.slice(0, 8)}
               </span>
             )}
-          </div>
-
-          <div className="flex flex-col gap-0.5 px-3.5 py-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Cần xem lại</span>
-            <span
-              className={
-                reviewCount > 0
-                  ? 'text-sm font-semibold text-status-warning-fg tabular-nums'
-                  : 'text-sm font-semibold text-status-success-fg tabular-nums'
-              }
-            >
-              {reviewCount} tiêu chí
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-0.5 px-3.5 py-2">
-            <span className="text-[11px] font-medium text-muted-foreground">Mô hình</span>
-            <span className="truncate text-sm font-semibold text-foreground">
-              {slotBLabel ? `${slotALabel} · ${slotBLabel}` : slotALabel}
-            </span>
-          </div>
+            {totalCells > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Căn cứ {groundedCells}/{totalCells}
+                </span>
+                {maxGap !== null && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Lệch tối đa {maxGap}</span>
+                  </>
+                )}
+                {reviewCount > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-status-warning-fg">
+                      {reviewCount} cần xem lại
+                    </span>
+                  </>
+                )}
+              </>
+            )}
+          </CardDescription>
         </div>
-      )}
 
-      {/* Compact 4x2 Calibration Matrix */}
+        {focused && onOpenInspector && (
+          <CardAction>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11 shrink-0"
+              data-testid="assessment-rag-open-inspector"
+              onClick={() => onOpenInspector(focused.taskId, focused.criterion)}
+            >
+              Chi tiết
+              <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
+            </Button>
+          </CardAction>
+        )}
+      </CardHeader>
+
       {totalCells > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] border-collapse text-left text-xs tabular-nums">
-            <caption className="sr-only">Ma trận điểm đối chiếu theo tiêu chí và bài viết</caption>
-            <thead>
-              <tr className="border-b border-border bg-muted/15 text-[11px] text-muted-foreground">
-                <th
-                  scope="col"
-                  className="w-[168px] whitespace-nowrap px-3 py-2 font-semibold text-foreground sm:px-4"
-                >
-                  Tiêu chí
-                </th>
+        <>
+          <Separator />
+          <Table className="min-w-[560px] text-xs tabular-nums">
+            <TableCaption className="sr-only">
+              Ma trận điểm đối chiếu theo tiêu chí và bài viết
+            </TableCaption>
+            <TableHeader>
+              <TableRow className="bg-muted/20 hover:bg-muted/20">
+                <TableHead className="w-[164px] px-4 text-foreground">Tiêu chí</TableHead>
                 {visibleTasks.map((tId) => (
-                  <th
-                    key={tId}
-                    scope="col"
-                    className="min-w-[192px] whitespace-nowrap px-3 py-2 font-semibold text-foreground"
-                  >
+                  <TableHead key={tId} className="min-w-[188px] text-foreground">
                     <span>{TASK_META[tId].short}</span>
                     <span className="ml-1.5 font-normal text-muted-foreground">
                       ({slotBLabel ? `${slotALabel} / ${slotBLabel}` : slotALabel})
                     </span>
-                  </th>
+                  </TableHead>
                 ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/75">
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {CRITERIA_ORDER.map((criterion) => {
                 const hasRow = visibleTasks.some((tId) => byKey.has(pairKey(tId, criterion)));
                 if (!hasRow) return null;
                 const meta = CRITERION_META[criterion];
                 return (
-                  <tr key={criterion} className="transition-colors hover:bg-muted/15">
-                    <th
+                  <TableRow key={criterion} className="hover:bg-muted/20">
+                    <TableHead
                       scope="row"
-                      className="whitespace-nowrap px-3 py-2 align-middle font-medium text-foreground sm:px-4"
+                      className="h-auto px-4 py-2.5 font-medium text-foreground"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex min-w-9 shrink-0 justify-center rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
+                        <Badge
+                          variant="outline"
+                          className="min-w-9 justify-center rounded-md px-1.5 py-0 font-mono text-[10px]"
+                        >
                           {meta.code}
-                        </span>
+                        </Badge>
                         <span className="whitespace-nowrap text-xs font-medium text-foreground">
                           {meta.label}
                         </span>
                       </div>
-                    </th>
+                    </TableHead>
                     {visibleTasks.map((tId) => {
                       const cellKey = pairKey(tId, criterion);
                       const cell = byKey.get(cellKey);
                       if (!cell) {
                         return (
-                          <td key={tId} className="px-3 py-2 text-muted-foreground">
+                          <TableCell key={tId} className="py-2 text-xs text-muted-foreground">
                             —
-                          </td>
+                          </TableCell>
                         );
                       }
                       const isActive = focused?.taskId === tId && focused?.criterion === criterion;
@@ -624,7 +555,7 @@ export function AssessmentRagContent({
                       const saved = feedbackMap.get(cellKey);
 
                       return (
-                        <td key={tId} className="px-2 py-1.5 align-middle">
+                        <TableCell key={tId} className="px-2 py-1.5 text-xs">
                           <button
                             type="button"
                             data-testid={`rag-matrix-cell-${tId}-${criterion}`}
@@ -632,15 +563,16 @@ export function AssessmentRagContent({
                               onSelectPair?.(tId, criterion);
                               onOpenInspector?.(tId, criterion);
                             }}
-                            className={`flex min-h-11 w-full cursor-pointer flex-col items-stretch justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={cn(
+                              'flex min-h-11 w-full cursor-pointer flex-col items-stretch justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                               isActive
-                                ? 'border-primary/70 bg-primary/5 shadow-xs'
+                                ? 'border-primary/70 bg-primary/5'
                                 : cell.needsReview
                                   ? 'border-status-warning-border bg-status-warning-bg/45 hover:bg-status-warning-bg/75'
-                                  : 'border-transparent hover:border-border hover:bg-muted/35'
-                            }`}
+                                  : 'border-transparent hover:border-border hover:bg-muted/35',
+                            )}
                           >
-                            <div className="flex w-full items-center justify-between gap-1.5">
+                            <div className="flex w-full items-center justify-between gap-2">
                               <span className="whitespace-nowrap text-xs font-semibold text-foreground">
                                 {scoreText}
                               </span>
@@ -654,20 +586,14 @@ export function AssessmentRagContent({
                                 </span>
                               ) : (
                                 <IconCheck
-                                  size={13}
+                                  size={14}
                                   className="shrink-0 text-status-success-fg"
                                   aria-hidden="true"
                                 />
                               )}
                             </div>
 
-                            <CalibrationScaleBar
-                              scoreA={scoreA}
-                              scoreB={scoreB}
-                              needsReview={cell.needsReview}
-                            />
-
-                            <div className="flex flex-wrap items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               {citeCodes.length === 0 ? (
                                 <span className="whitespace-nowrap text-[11px] text-status-warning-fg">
                                   Không có căn cứ hiệu lực
@@ -676,116 +602,122 @@ export function AssessmentRagContent({
                                 citeCodes.slice(0, 2).map((code) => (
                                   <code
                                     key={code}
-                                    className="whitespace-nowrap rounded bg-muted/70 px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+                                    className="whitespace-nowrap font-mono text-[11px] text-muted-foreground"
                                   >
                                     {code}
                                   </code>
                                 ))
                               )}
                               {citeCodes.length > 2 && (
-                                <span className="font-mono text-[10px] text-muted-foreground">
+                                <span className="font-mono text-[11px] text-muted-foreground">
                                   +{citeCodes.length - 2}
                                 </span>
                               )}
                               {saved && (
-                                <span
-                                  className="ml-auto whitespace-nowrap rounded border border-status-success-border bg-status-success-bg px-1.5 py-0.5 font-mono text-[10px] font-medium text-status-success-fg"
+                                <Badge
+                                  variant="success"
+                                  className="ml-auto px-1.5 py-0 font-mono text-[10px]"
                                   data-testid={`rag-matrix-saved-${tId}-${criterion}`}
                                 >
                                   Đã lưu v{saved.revision}
-                                </span>
+                                </Badge>
                               )}
                             </div>
                           </button>
-                        </td>
+                        </TableCell>
                       );
                     })}
-                  </tr>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </>
       )}
 
-      {/* Focused Single-Criterion Preview */}
+      {/* Flat Single-Criterion Digest (zero nested card-in-card boxes) */}
       {focused && (
-        <div
-          className="flex flex-col gap-2.5 border-t border-border bg-muted/15 px-4 py-3"
-          data-testid="assessment-rag-spotlight"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
-                {CRITERION_META[focused.criterion].code}
-              </span>
-              <span className="text-xs font-semibold text-foreground">
-                {TASK_META[focused.taskId].short} · {CRITERION_META[focused.criterion].label}
-              </span>
-              {focused.needsReview && <Badge variant="warning">Cần xem lại</Badge>}
-            </div>
-            {focused.slotA && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {focused.slotA.label}:{' '}
-                <strong className="text-foreground">
-                  {focused.slotA.rating.score !== null
-                    ? `${focused.slotA.rating.score}/100`
-                    : 'Chưa chấm'}
-                </strong>
-                {focused.slotB ? (
-                  <>
-                    {' · '}
-                    {focused.slotB.label}:{' '}
-                    <strong className="text-foreground">
-                      {focused.slotB.rating.score !== null
-                        ? `${focused.slotB.rating.score}/100`
-                        : 'Chưa chấm'}
-                    </strong>
-                  </>
-                ) : null}
-              </span>
-            )}
-          </div>
-
-          <div className="grid gap-2.5 md:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <IconFileText size={14} className="text-muted-foreground" aria-hidden="true" />
-                Câu trong bài
-              </span>
-              <QuoteBlock quotes={focused.quotes} evidenceKind={focused.evidenceKind} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <IconBook2 size={14} className="text-muted-foreground" aria-hidden="true" />
-                Hướng dẫn chấm
-              </span>
-              <GuidanceList guidance={focused.guidance} />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-card px-3 py-2 text-xs">
-            <span className="text-xs font-semibold text-foreground">Lý do</span>
-            <div className="grid gap-2 sm:grid-cols-2 sm:divide-x sm:divide-border/70">
+        <>
+          <Separator />
+          <CardContent
+            className="flex flex-col gap-3 bg-muted/10 px-4 py-3.5"
+            data-testid="assessment-rag-spotlight"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="rounded-md px-1.5 py-0 font-mono text-[10px]">
+                  {CRITERION_META[focused.criterion].code}
+                </Badge>
+                <span className="text-xs font-semibold text-foreground">
+                  {TASK_META[focused.taskId].short} · {CRITERION_META[focused.criterion].label}
+                </span>
+                {focused.needsReview && <Badge variant="warning">Cần xem lại</Badge>}
+              </div>
               {focused.slotA && (
-                <p className="m-0 leading-relaxed text-muted-foreground">
-                  <strong className="text-foreground">{focused.slotA.label}: </strong>
-                  {focused.slotA.rating.reason}
-                </p>
-              )}
-              {focused.slotB && (
-                <p className="m-0 leading-relaxed text-muted-foreground sm:pl-3">
-                  <strong className="text-foreground">{focused.slotB.label}: </strong>
-                  {focused.slotB.rating.reason}
-                </p>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {focused.slotA.label}:{' '}
+                  <strong className="text-foreground">
+                    {focused.slotA.rating.score !== null
+                      ? `${focused.slotA.rating.score}/100`
+                      : 'Chưa chấm'}
+                  </strong>
+                  {focused.slotB ? (
+                    <>
+                      {' · '}
+                      {focused.slotB.label}:{' '}
+                      <strong className="text-foreground">
+                        {focused.slotB.rating.score !== null
+                          ? `${focused.slotB.rating.score}/100`
+                          : 'Chưa chấm'}
+                      </strong>
+                    </>
+                  ) : null}
+                </span>
               )}
             </div>
-          </div>
-        </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <IconFileText size={14} className="text-muted-foreground" aria-hidden="true" />
+                  Câu trong bài
+                </span>
+                <QuoteBlock quotes={focused.quotes} evidenceKind={focused.evidenceKind} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <IconBook2 size={14} className="text-muted-foreground" aria-hidden="true" />
+                  Hướng dẫn chấm
+                </span>
+                <GuidanceList guidance={focused.guidance} />
+              </div>
+            </div>
+
+            <Separator />
+
+            <div className="flex flex-col gap-1.5 text-xs">
+              <span className="font-semibold text-foreground">Lý do</span>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {focused.slotA && (
+                  <p className="m-0 leading-relaxed text-muted-foreground">
+                    <strong className="text-foreground">{focused.slotA.label}: </strong>
+                    {focused.slotA.rating.reason}
+                  </p>
+                )}
+                {focused.slotB && (
+                  <p className="m-0 leading-relaxed text-muted-foreground">
+                    <strong className="text-foreground">{focused.slotB.label}: </strong>
+                    {focused.slotB.rating.reason}
+                  </p>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </>
       )}
 
       {feedbackControls}
-    </section>
+    </Card>
   );
 }
 
@@ -816,12 +748,12 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
 
   if (result.state === 'loading') {
     return (
-      <section
-        className="flex flex-col gap-2 border-t border-border pt-4"
-        aria-label="Đối chiếu căn cứ chấm QA"
-      >
-        <p className="m-0 text-xs text-muted-foreground">Đang tải đối chiếu căn cứ…</p>
-      </section>
+      <Card className="shadow-none" aria-label="Đối chiếu căn cứ chấm QA">
+        <CardContent className="flex flex-col gap-2.5 p-4">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-24 w-full" />
+        </CardContent>
+      </Card>
     );
   }
 
@@ -1015,9 +947,9 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
         >
           <SheetHeader>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground">
+              <Badge variant="outline" className="rounded-md px-1.5 py-0 font-mono text-[11px]">
                 {CRITERION_META[activeCriterion].code}
-              </span>
+              </Badge>
               <SheetTitle>
                 {TASK_META[activeTask].short} · {CRITERION_META[activeCriterion].label}
               </SheetTitle>
@@ -1027,45 +959,58 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
           </SheetHeader>
 
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-            {/* Compact Criterion Switcher */}
-            <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-2">
-              <div className="flex items-center gap-1.5">
+            {/* Native shadcn ToggleGroup Switchers */}
+            <div className="flex flex-col gap-2">
+              <ToggleGroup
+                type="single"
+                value={activeTask}
+                onValueChange={(value) => {
+                  if (value === 'task1' || value === 'task2') {
+                    selectPair(value, activeCriterion, true);
+                  }
+                }}
+                aria-label="Chọn bài viết"
+                className="grid w-full grid-cols-2 rounded-lg"
+              >
                 {(['task1', 'task2'] as const).map((tId) => {
                   const hasTaskData = matrix.some((m) => m.taskId === tId);
                   return (
-                    <button
+                    <ToggleGroupItem
                       key={tId}
-                      type="button"
+                      value={tId}
                       disabled={!hasTaskData}
-                      aria-pressed={activeTask === tId}
-                      onClick={() => selectPair(tId, activeCriterion, true)}
-                      className={`min-h-11 flex-1 cursor-pointer rounded-md border px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 ${
-                        activeTask === tId
-                          ? 'border-primary/70 bg-primary/10 font-semibold text-foreground shadow-xs'
-                          : 'border-border/80 bg-background font-medium text-muted-foreground hover:border-border hover:text-foreground'
-                      }`}
+                      className="w-full rounded-md"
                     >
                       {TASK_META[tId].short}
-                    </button>
+                    </ToggleGroupItem>
                   );
                 })}
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              </ToggleGroup>
+
+              <ToggleGroup
+                type="single"
+                value={activeCriterion}
+                onValueChange={(value) => {
+                  if (
+                    value === 'task_achievement' ||
+                    value === 'coherence' ||
+                    value === 'lexical_resource' ||
+                    value === 'grammar_accuracy'
+                  ) {
+                    selectPair(activeTask, value, true);
+                  }
+                }}
+                aria-label="Chọn tiêu chí"
+                className="grid w-full grid-cols-4 rounded-lg"
+              >
                 {CRITERIA_ORDER.map((crit) => {
                   const cell = matrix.find((m) => m.taskId === activeTask && m.criterion === crit);
-                  const active = activeCriterion === crit;
                   return (
-                    <button
+                    <ToggleGroupItem
                       key={crit}
-                      type="button"
+                      value={crit}
                       disabled={!cell}
-                      aria-pressed={active}
-                      onClick={() => selectPair(activeTask, crit, true)}
-                      className={`flex min-h-11 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 font-mono text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 ${
-                        active
-                          ? 'border-primary/70 bg-primary/10 text-foreground shadow-xs'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      }`}
+                      className="w-full gap-1 rounded-md font-mono"
                     >
                       <span>{CRITERION_META[crit].code}</span>
                       {cell?.needsReview && (
@@ -1075,15 +1020,15 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                           aria-hidden="true"
                         />
                       )}
-                    </button>
+                    </ToggleGroupItem>
                   );
                 })}
-              </div>
+              </ToggleGroup>
             </div>
 
             {activeCell && (
               <>
-                {/* 2-Column Model Scores */}
+                {/* 2-Column Model Scores with native Progress */}
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-foreground">
                     <span>Điểm 2 mô hình</span>
@@ -1098,44 +1043,40 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                       entry ? (
                         <div
                           key={idx}
-                          className="flex flex-col gap-1.5 rounded-lg border border-border bg-background p-3"
+                          className="flex flex-col gap-2 rounded-lg border border-border bg-muted/15 p-3"
                           title={entry.model}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-foreground">
                               {entry.label}
                             </span>
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            <Badge variant="secondary" className="px-2 py-0 text-[10px]">
                               {entry.rating.evidence_kind === 'missing_requirement'
                                 ? 'Thiếu yêu cầu'
                                 : entry.rating.evidence_kind === 'abstain'
                                   ? 'Tạm dừng'
                                   : 'Có trích dẫn'}
-                            </span>
+                            </Badge>
                           </div>
                           <span className="text-xl font-semibold text-foreground tabular-nums">
                             {entry.rating.score !== null
                               ? `${entry.rating.score}/100`
                               : 'Chưa chấm'}
                           </span>
-                          <div
-                            className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-                            aria-hidden="true"
-                          >
-                            <div
-                              className={`h-full rounded-full ${
-                                idx === 0 ? 'bg-primary' : 'bg-chart-3'
-                              }`}
-                              style={{
-                                width: `${entry.rating.score !== null ? clampScore(entry.rating.score) : 0}%`,
-                              }}
+                          {entry.rating.score !== null && (
+                            <Progress
+                              value={clampScore(entry.rating.score)}
+                              className="h-1.5"
+                              aria-label={`Điểm ${entry.label}`}
                             />
-                          </div>
+                          )}
                         </div>
                       ) : null,
                     )}
                   </div>
                 </div>
+
+                <Separator />
 
                 {/* Verbatim Evidence */}
                 <div className="flex flex-col gap-1.5">
@@ -1158,16 +1099,13 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                 {/* Model Rationales */}
                 <div className="flex flex-col gap-1.5">
                   <h5 className="m-0 text-xs font-semibold text-foreground">Lý do</h5>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-2 text-xs leading-relaxed">
                     {[activeCell.slotA, activeCell.slotB].map((entry, idx) =>
                       entry ? (
-                        <div
-                          key={idx}
-                          className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs leading-relaxed"
-                        >
+                        <p key={idx} className="m-0 text-muted-foreground">
                           <strong className="text-foreground">{entry.label}: </strong>
-                          <span className="text-muted-foreground">{entry.rating.reason}</span>
-                        </div>
+                          {entry.rating.reason}
+                        </p>
                       ) : null,
                     )}
                   </div>
@@ -1177,125 +1115,12 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
 
             {/* Separate Calibration Feedback Form */}
             {view.can_submit_feedback && view.comparison_key && activeCell ? (
-              <form
-                onSubmit={handleSaveFeedback}
-                className="flex flex-col gap-3 border-t border-border pt-4"
-                data-testid="assessment-rag-feedback-form"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground">
-                    Nhận xét QA · {TASK_META[activeTask].short} ·{' '}
-                    {CRITERION_META[activeCriterion].code}
-                  </span>
-                  {activeSavedFeedback && (
-                    <Badge variant="success" data-testid="assessment-rag-saved-revision">
-                      Đã lưu bản {activeSavedFeedback.revision}
-                    </Badge>
-                  )}
-                </div>
-
-                {(view.status === 'stale' || activeCell.revokedOrAbstained) && (
-                  <p
-                    className="m-0 rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs text-status-warning-fg"
-                    data-testid="assessment-rag-stale-feedback-hint"
-                  >
-                    {view.status === 'stale'
-                      ? 'Lưu ý: căn cứ lượt chấm này đã cũ hoặc bị thu hồi.'
-                      : 'Lưu ý: tiêu chí này chưa có điểm từ mô hình.'}
-                  </p>
-                )}
-
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
-                    <span>Điểm (0–100)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={1}
-                      inputMode="numeric"
-                      aria-invalid={scoreInvalid || undefined}
-                      placeholder="0–100"
-                      className={`min-h-11 rounded-md border bg-background px-2.5 text-sm tabular-nums ${
-                        scoreInvalid ? 'border-destructive' : 'border-input'
-                      }`}
-                      value={formValues.teacherScore}
-                      onChange={(e) => updateDraft({ teacherScore: e.target.value })}
-                    />
-                    {scoreInvalid && (
-                      <span className="text-[11px] text-destructive">Nhập số nguyên 0–100.</span>
-                    )}
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
-                    <span>Nhóm lỗi</span>
-                    <select
-                      className="min-h-11 rounded-md border border-input bg-background px-2.5 text-xs"
-                      value={formValues.errorTag}
-                      onChange={(e) => updateDraft({ errorTag: e.target.value })}
-                    >
-                      {!hasKnownErrorTag && formValues.errorTag && (
-                        <option value={formValues.errorTag}>{formValues.errorTag}</option>
-                      )}
-                      {ERROR_TAG_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
-                  <span>Ghi chú</span>
-                  <textarea
-                    rows={3}
-                    maxLength={1000}
-                    className="rounded-md border border-input bg-background p-2.5 text-sm leading-relaxed"
-                    value={formValues.rationale}
-                    onChange={(e) => updateDraft({ rationale: e.target.value })}
-                    placeholder="Ghi ngắn gọn căn cứ hoặc yêu cầu thiếu..."
-                  />
-                </label>
-
-                {visibleSavedNotice && <Notice>{visibleSavedNotice}</Notice>}
-                {visibleError && <Notice error>{visibleError}</Notice>}
-
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {showResetDraft && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="min-h-11"
-                      data-testid="assessment-rag-reset-draft"
-                      onClick={discardDraft}
-                    >
-                      Tải bản đã lưu
-                    </Button>
-                  )}
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11"
-                    disabled={
-                      saveFeedback.busy ||
-                      parsedScore === null ||
-                      formValues.errorTag.trim().length === 0 ||
-                      trimmedRationaleLength < 3 ||
-                      trimmedRationaleLength > 1000
-                    }
-                  >
-                    {saveFeedback.busy ? 'Đang lưu…' : 'Lưu nhận xét thử nghiệm'}
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              view.decision_confirmed &&
-              activeCell && (
-                <div
-                  className="flex flex-col gap-2 border-t border-border pt-4"
-                  data-testid="assessment-rag-feedback-readonly"
+              <>
+                <Separator />
+                <form
+                  onSubmit={handleSaveFeedback}
+                  className="flex flex-col gap-3"
+                  data-testid="assessment-rag-feedback-form"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-foreground">
@@ -1308,23 +1133,147 @@ export function AssessmentRagPanel({ lessonId }: { lessonId: string }) {
                       </Badge>
                     )}
                   </div>
-                  <p
-                    className={`m-0 rounded-lg border px-3 py-2 text-xs ${
-                      view.status === 'stale' || activeCell.revokedOrAbstained
-                        ? 'border-status-warning-border bg-status-warning-bg text-status-warning-fg'
-                        : 'border-border bg-muted/25 text-muted-foreground'
-                    }`}
-                    data-testid={
-                      view.status === 'stale' || activeCell.revokedOrAbstained
-                        ? 'assessment-rag-stale-feedback-hint'
-                        : undefined
-                    }
+
+                  {(view.status === 'stale' || activeCell.revokedOrAbstained) && (
+                    <Alert
+                      variant="warning"
+                      className="px-3 py-2 text-xs"
+                      data-testid="assessment-rag-stale-feedback-hint"
+                    >
+                      <AlertDescription className="text-xs">
+                        {view.status === 'stale'
+                          ? 'Lưu ý: căn cứ lượt chấm này đã cũ hoặc bị thu hồi.'
+                          : 'Lưu ý: tiêu chí này chưa có điểm từ mô hình.'}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <label
+                      className="flex flex-col gap-1 text-xs font-medium text-foreground"
+                      data-invalid={scoreInvalid || undefined}
+                    >
+                      <span>Điểm (0–100)</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        inputMode="numeric"
+                        aria-invalid={scoreInvalid || undefined}
+                        placeholder="0–100"
+                        className="tabular-nums"
+                        value={formValues.teacherScore}
+                        onChange={(e) => updateDraft({ teacherScore: e.target.value })}
+                      />
+                      {scoreInvalid && (
+                        <span className="text-[11px] text-destructive">Nhập số nguyên 0–100.</span>
+                      )}
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
+                      <span>Nhóm lỗi</span>
+                      <NativeSelect
+                        value={formValues.errorTag}
+                        onChange={(e) => updateDraft({ errorTag: e.target.value })}
+                      >
+                        {!hasKnownErrorTag && formValues.errorTag && (
+                          <option value={formValues.errorTag}>{formValues.errorTag}</option>
+                        )}
+                        {ERROR_TAG_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                  </div>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
+                    <span>Ghi chú</span>
+                    <Textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={formValues.rationale}
+                      onChange={(e) => updateDraft({ rationale: e.target.value })}
+                      placeholder="Ghi ngắn gọn căn cứ hoặc yêu cầu thiếu..."
+                    />
+                  </label>
+
+                  {visibleSavedNotice && <Notice>{visibleSavedNotice}</Notice>}
+                  {visibleError && <Notice error>{visibleError}</Notice>}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {showResetDraft && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-11"
+                        data-testid="assessment-rag-reset-draft"
+                        onClick={discardDraft}
+                      >
+                        Tải bản đã lưu
+                      </Button>
+                    )}
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      disabled={
+                        saveFeedback.busy ||
+                        parsedScore === null ||
+                        formValues.errorTag.trim().length === 0 ||
+                        trimmedRationaleLength < 3 ||
+                        trimmedRationaleLength > 1000
+                      }
+                    >
+                      {saveFeedback.busy ? 'Đang lưu…' : 'Lưu nhận xét thử nghiệm'}
+                    </Button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              view.decision_confirmed &&
+              activeCell && (
+                <>
+                  <Separator />
+                  <div
+                    className="flex flex-col gap-2"
+                    data-testid="assessment-rag-feedback-readonly"
                   >
-                    {view.status === 'stale'
-                      ? 'Căn cứ lượt chấm này đã cũ hoặc bị thu hồi; hiện chỉ xem.'
-                      : 'Chỉ giáo viên đã xác nhận lộ trình mới gửi nhận xét QA.'}
-                  </p>
-                </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground">
+                        Nhận xét QA · {TASK_META[activeTask].short} ·{' '}
+                        {CRITERION_META[activeCriterion].code}
+                      </span>
+                      {activeSavedFeedback && (
+                        <Badge variant="success" data-testid="assessment-rag-saved-revision">
+                          Đã lưu bản {activeSavedFeedback.revision}
+                        </Badge>
+                      )}
+                    </div>
+                    <Alert
+                      variant={
+                        view.status === 'stale' || activeCell.revokedOrAbstained
+                          ? 'warning'
+                          : 'default'
+                      }
+                      className="px-3 py-2 text-xs"
+                      data-testid={
+                        view.status === 'stale' || activeCell.revokedOrAbstained
+                          ? 'assessment-rag-stale-feedback-hint'
+                          : undefined
+                      }
+                    >
+                      <AlertDescription className="text-xs">
+                        {view.status === 'stale'
+                          ? 'Căn cứ lượt chấm này đã cũ hoặc bị thu hồi; hiện chỉ xem.'
+                          : 'Chỉ giáo viên đã xác nhận lộ trình mới gửi nhận xét QA.'}
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                </>
               )
             )}
           </div>
