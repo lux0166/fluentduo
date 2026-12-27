@@ -1,338 +1,180 @@
-# FluentDuo — Nền tảng học tiếng Anh trực tuyến 1–1
+# FluentDuo · Học tiếng Anh trực tuyến một kèm một
 
-**Website**: [https://www.fluentduo.tech](https://www.fluentduo.tech)
+[Website](https://www.fluentduo.tech/) · [Học thử](https://www.fluentduo.tech/hoc-thu) · [Khóa học](https://www.fluentduo.tech/khoa-hoc) · [Đăng nhập](https://www.fluentduo.tech/dang-nhap)
 
-## Thành viên thực hiện (Đồ án chuyên ngành)
+FluentDuo giúp học viên tìm giáo viên, đặt buổi học và luyện tập theo những gì còn thiếu trong bài đầu vào. Giáo viên có thể xem lại bài làm, đối chiếu nhận xét của AI với học liệu và quyết định nội dung cần luyện trong chặng tiếp theo.
 
-| STT | Họ và tên             | MSSV       |
-| :-: | --------------------- | ---------- |
-|  1  | Trần Đức Huy          | 2380600888 |
-|  2  | Trần Nguyễn Quốc Vinh | 2380602569 |
-|  3  | Đặng Thái Phong       | 2380611676 |
+**Đồ án chuyên ngành Công nghệ thông tin · HUTECH**
 
-## Tài khoản kiểm thử
+| Thành viên            | MSSV       |
+| --------------------- | ---------- |
+| Trần Đức Huy          | 2380600888 |
+| Trần Nguyễn Quốc Vinh | 2380602569 |
+| Đặng Thái Phong       | 2380611676 |
 
-Đăng nhập trực tiếp tại [https://www.fluentduo.tech/dang-nhap](https://www.fluentduo.tech/dang-nhap):
+## Mã nguồn và cơ sở dữ liệu
 
-| Vai trò                 | Email                         | Mật khẩu            | Ghi chú                                                        |
-| ----------------------- | ----------------------------- | ------------------- | -------------------------------------------------------------- |
-| Giáo viên (`teacher`)   | `teacher.test@fluentduo.tech` | `TeacherTest@2026`  | Có sẵn hồ sơ giáo viên, lịch rảnh và học viên mẫu              |
-| Học viên (`student`)    | `student.test@fluentduo.tech` | `StudentTest@2026`  | Đã ghi danh khóa mẫu với 8 buổi học khả dụng và lộ trình học   |
-| Quản trị viên (`admin`) | _(Cấp riêng cho hội đồng)_    | _(Không công khai)_ | Tài khoản toàn quyền production không lưu dạng bản rõ trên Git |
+| Thành phần        | Đường dẫn                                                                                                                   | Nội dung                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Giao diện         | [apps/web/src](apps/web/src)                                                                                                | React, TypeScript, Vite, Tailwind CSS. Giao diện công khai và khu vực của ba vai trò.                   |
+| API               | [apps/api/src/modules](apps/api/src/modules)                                                                                | NestJS, TypeScript và `pg`. Xử lý phân quyền, lịch học, học tập, đánh giá và thanh toán.                |
+| Script SQL        | [database/migrations](database/migrations)                                                                                  | Các tệp SQL tạo và cập nhật cấu trúc PostgreSQL theo thứ tự.                                            |
+| Dữ liệu mẫu       | [database/seeds](database/seeds)                                                                                            | Tài khoản, lớp học, bài tập và lộ trình dùng khi chạy trên máy cá nhân.                                 |
+| Hợp đồng API      | [OpenAPI](packages/contracts/openapi/fluentduo.openapi.json) · [Kiểu TypeScript](packages/contracts/src/generated/api.d.ts) | Đối chiếu đường dẫn, tham số và cấu trúc phản hồi giữa giao diện và API.                                |
+| Môi trường cục bộ | [Caddy](infra/caddy/Caddyfile.local) · [Docker Compose](infra/compose/local.yml)                                            | Caddy phục vụ web qua HTTPS và chuyển tiếp yêu cầu đến API. Docker Compose cung cấp PostgreSQL nếu cần. |
+| Kiểm thử          | [API](tests) · [Web](apps/web/tests)                                                                                        | Kiểm thử đơn vị, tích hợp và thao tác trình duyệt với Playwright.                                       |
 
----
+**Để dựng cơ sở dữ liệu từ đầu**, dùng [bản demo](#chạy-bản-demo-trên-máy-cá-nhân) bên dưới. Mã nguồn đã có script SQL và dữ liệu mẫu, không cần bản sao dữ liệu của người dùng thật.
 
-## Giới thiệu đề tài
+## Các luồng nghiệp vụ chính
 
-**FluentDuo** là nền tảng học tiếng Anh trực tuyến 1–1 (mỗi buổi học kéo dài 60 phút, lịch học hiển thị theo giờ Việt Nam), được phát triển theo kiến trúc monorepo sử dụng `npm workspaces` để kết nối ba nhóm người dùng chính: **Học viên**, **Giáo viên** và **Quản trị viên**.
+| Vai trò       | Thao tác                                                                            | Kết quả có thể kiểm tra                                                               |
+| ------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Học viên      | Xác minh email, làm bài đầu vào, chọn giáo viên và giờ học, vào lớp, nộp bài.       | Lịch đã đặt, số lượt còn lại, phản hồi và tiến độ từng chặng.                         |
+| Giáo viên     | Mở giờ rảnh, xem bài Viết, xác minh Đọc và Nói, điều chỉnh rồi phát hành chặng học. | Căn cứ chấm theo từng tiêu chí, mục tiêu của buổi học và bài luyện giao cho học viên. |
+| Quản trị viên | Quản lý tài khoản, khóa học, ghi danh, thanh toán, hoàn tiền và phản ánh.           | Quan hệ giữa hồ sơ học, đơn thanh toán và các lần thay đổi số lượt.                   |
 
-Hệ thống hỗ trợ trọn vẹn quy trình đào tạo và vận hành thực tế:
+### Đặt lịch và vào lớp
 
-- Khám phá khóa học, hồ sơ giáo viên và tra cứu chứng chỉ trên cổng công khai.
-- Đăng ký tài khoản học viên kèm xác minh email, hoặc nộp hồ sơ ứng tuyển giáo viên trực tuyến.
-- Thực hiện buổi trao đổi và đánh giá đầu vào (`first-conversation`) để xây dựng lộ trình học và đồ thị kiến thức cá nhân hóa.
-- Đặt lịch học 1–1, tham gia lớp học trực tuyến nhúng WebRTC, nộp bài tập, làm bài thi thử và nhận chứng chỉ.
-- Luyện tập và hội thoại với trợ lý AI theo cơ chế _human-in-the-loop_ (có quản lý đồng thuận và ôn tập ngắt quãng FSRS).
-- Quản lý gói học, sổ tín chỉ buổi học, thanh toán qua VietQR, đối soát webhook, hoàn tiền và tính bảng lương giáo viên, kết hợp phân quyền RBAC chi tiết và nhật ký kiểm toán.
+Khi học viên chọn giờ, [phân hệ lịch học](apps/api/src/modules/scheduling) kiểm tra giờ trống và số lượt khả dụng. Một lần đặt thành công tạo buổi học và giữ một lượt. Nếu giờ đó vừa được đặt, học viên cần chọn giờ khác. Các mốc đặt, đổi và hủy phụ thuộc vào [chính sách đang áp dụng](https://www.fluentduo.tech/api/v1/public/policy).
 
----
+Khi hai bên vào cùng buổi học, [phòng học](apps/web/src/classroom-room.tsx) kiểm tra quyền tham gia qua API. Ở chế độ [WebRTC một kèm một](apps/web/src/classroom-webrtc.ts), hai trình duyệt trao đổi thông tin kết nối rồi truyền âm thanh và hình ảnh. Khi thử cuộc gọi, dùng hai phiên đăng nhập riêng và cấp quyền micro, camera cho từng phiên.
 
-## Công nghệ sử dụng
+### Chấm Viết có đối chiếu học liệu (RAG)
 
-- **Runtime & Monorepo**: Node.js `24.22.1` (`>=24.22.1 <25`), npm `>=11 <12`, npm workspaces (`apps/api`, `apps/web`, `packages/contracts`), TypeScript `5.9.3`.
-- **Backend (`@fluentduo/api`)**: NestJS `12.2.0` (`@nestjs/platform-express`), `@nestjs/swagger` `12.0.3`, Zod `4.6.7`, `pg` `8.23.1`, Argon2 `0.45.1`, Helmet `8.3.0`, `cookie-parser` `1.4.7`, `multer` `2.5.0`, `ts-fsrs`.
-- **Frontend (`@fluentduo/web`)**: React `19.3.1`, Vite `8.3.7`, React Router `8.5.1`, Tailwind CSS `4.3.5`, Radix UI (`radix-ui` / `@radix-ui/*`), TanStack Table `9.3.1`, `@dnd-kit/*`, Recharts `3.8.0`, Sonner `2.0.8`, Tabler Icons `3.51.0`, `cmdk`, font `Be Vietnam Pro` & `Inter`.
-- **Contracts (`@fluentduo/contracts`)**: TypeScript types sinh từ OpenAPI (`openapi-typescript` `7.13.0`, `@apidevtools/swagger-parser` `13.1.0`).
-- **Cơ sở dữ liệu & Lưu trữ**: PostgreSQL `17.11` (100 SQL migration trong `database/migrations/`, tách biệt role `app_runtime` và `app_migrator`), Cloudflare R2 tương thích S3 (tùy chọn, hỗ trợ chế độ `disabled` / `local` / `r2`).
-- **Hạ tầng, Bảo mật & Kiểm thử**: Docker (`apps/api/Dockerfile`, `infra/compose/local.yml`), Caddy 2 (`infra/caddy/Caddyfile.local` làm reverse proxy HTTPS cục bộ), ESLint `10.15.0`, Prettier `3.9.10`, Node test runner + `tsx` `4.23.15`, Playwright `1.65.0`, Gitleaks.
-- **Tích hợp mở rộng (có chế độ `fixture`/`sandbox` chạy offline khi phát triển)**: VietQR / SePay webhook, lớp học WebRTC (LiveKit / Daily), Google Meet / Google Calendar, nhà cung cấp AI (OpenAI-compatible / Gemini TTS), Resend email, Web Push VAPID.
+RAG giúp giáo viên trả lời hai câu hỏi khi xem một nhận xét của AI. Nhận xét dựa trên câu nào của học viên và hướng dẫn chấm nào được dùng?
 
----
+1. [Tiến trình chấm nền](apps/api/src/modules/first-conversation/rag/live-worker.ts) chọn bài đã nộp đủ điều kiện, kiểm tra hồ sơ học và sự đồng ý sử dụng AI của học viên.
+2. [Bộ truy xuất](apps/api/src/modules/first-conversation/rag/retrieve.ts) lọc học liệu theo phạm vi, phiên bản hướng dẫn chấm, dạng bài và tiêu chí. Trong số nguồn hợp lệ, hệ thống ưu tiên các đoạn có nhãn yêu cầu và từ khóa trùng với đề bài.
+3. Hai lượt chấm A và B đánh giá từng bài theo bốn tiêu chí gồm đáp ứng yêu cầu, mạch lạc, từ vựng và ngữ pháp. Với một thư và một đoạn văn, giáo viên có tám mục để đối chiếu giữa hai lượt chấm.
+4. [Bộ kiểm tra trích dẫn](apps/api/src/modules/first-conversation/rag/validate.ts) đối chiếu mã câu với bài nộp và mã học liệu với nguồn được phép dùng cho tiêu chí đó. Giáo viên có thể [xem lại căn cứ](apps/api/src/modules/first-conversation/rag/feedback.service.ts) khi hai kết quả khác nhau. Một trích dẫn đúng nguồn vẫn có thể đi kèm nhận xét sai.
 
-## Các chức năng chính
+**Cấu hình chạy thật.** [Cấu hình API](apps/api/src/shared/config/app-config.ts) mặc định đặt `ASSESSMENT_RAG_MODE=off`. Chế độ `live` cần `AI_ENABLED=true`, `AI_EXECUTION_MODE=live`, `ASSESSMENT_RAG_MODE=live`, dịch vụ mô hình và học liệu đã chuẩn bị cho đúng phạm vi. Có thể chọn riêng hai mô hình bằng `ASSESSMENT_RAG_MODEL_A` và `ASSESSMENT_RAG_MODEL_B`. Bản demo cục bộ không cần khóa AI để khởi động. Để thử logic truy xuất mà không gọi dịch vụ bên ngoài, dùng [kiểm thử ngoại tuyến](#kiểm-thử).
 
-### 1. Cổng công khai & Tuyển sinh
+### Từ kết quả đầu vào đến bài luyện
 
-- Trang giới thiệu lộ trình học, danh mục khóa học, danh sách và chi tiết giáo viên, tra cứu chứng chỉ công khai.
-- Đăng ký tài khoản học viên kèm xác minh email; nộp và bổ sung hồ sơ ứng tuyển giáo viên.
-- Đặt lịch trao đổi và đánh giá đầu vào (`first-conversation`).
+Ví dụ, học viên đọc đúng ngày và giờ họp nhưng khi nói lại chỉ nhắc ngày. Giáo viên ghi nhận phần còn thiếu, xem lại [kết quả đầu vào](apps/api/src/modules/first-conversation) và duyệt [chặng học](apps/api/src/modules/pce) có mục tiêu xác nhận đầy đủ ngày, giờ. Học viên luyện bằng một tình huống khác như gọi điện báo giờ họp mới. Giáo viên có thể dựa vào lần làm tiếp theo để xem học viên đã tự nhắc đủ thông tin chưa.
 
-### 2. Xác thực, Phân quyền & Bảo mật
+## Chạy bản demo trên máy cá nhân
 
-- Quản lý phiên đăng nhập, chống CSRF, băm mật khẩu bằng Argon2.
-- Xác thực hai yếu tố TOTP (MFA), đăng nhập OAuth, luồng quên/đặt lại mật khẩu, cài đặt quyền riêng tư.
-- Phân quyền RBAC chi tiết cho tài khoản quản trị và ghi nhật ký kiểm toán (`audit`).
+### 1. Chuẩn bị
 
-### 3. Phân hệ Học viên
+- Git, **Node.js 24.22.1** hoặc bản mới hơn trong nhánh 24, **npm 11**. Dự án kiểm tra phiên bản khi cài đặt.
+- **PostgreSQL 17.11** trên máy và tài khoản có quyền tạo database, role. [Script kiểm tra](scripts/local-demo/config.ts) yêu cầu đúng phiên bản và địa chỉ máy cục bộ.
+- **Caddy 2** trong `PATH` hoặc đặt `CADDY_BIN` trỏ đến tệp thực thi. Cần để trống cổng `3002` và `8445`.
 
-- Theo dõi kế hoạch học hằng ngày, hồ sơ năng lực, đồ thị kiến thức (_Knowledge Graph_), tiến độ theo chặng và minh chứng mục tiêu.
-- Đặt, đổi và hủy lịch học 1–1 (đặt trước từ 2 giờ đến tối đa 30 ngày; hủy trước từ 12 giờ trở lên được hoàn buổi).
-- Tham gia lớp học trực tuyến 1–1; làm và nộp bài tập kèm tệp đính kèm; làm bài thi thử (`exam-runner`) và nhận chứng chỉ.
-- Luyện tập và hội thoại với AI (quản lý đồng thuận sử dụng AI `ai-consent`, lên lịch ôn tập theo thuật toán FSRS).
-- Theo dõi sổ tín chỉ buổi học và tạo đơn thanh toán qua VietQR.
-
-### 4. Phân hệ Giáo viên
-
-- Thiết lập lịch rảnh định kỳ, đồng bộ và liên kết Google Calendar.
-- Quản lý danh sách học viên phụ trách, lịch dạy, giáo trình và ghi chú buổi học.
-- Hàng đợi chấm bài theo rubric, mẫu nhận xét nhanh (`snippets`), bảng Kanban theo dõi tiến độ và thư viện tài liệu.
-- Theo dõi các tác vụ AI hỗ trợ soạn thảo (_human-in-the-loop_), xem tổng kết giảng dạy hằng tháng và phiếu lương (`payslips`).
-
-### 5. Phân hệ Quản trị & Vận hành
-
-- Dashboard KPI tổng quan và phân tích tài chính BI.
-- Quản lý tài khoản, vai trò/quyền quản trị, chương trình đào tạo, yêu cầu ghi danh và thay đổi khóa học.
-- Duyệt hồ sơ tuyển sinh giáo viên, điều phối giáo viên dạy thay (`substitutes`), giải quyết khiếu nại (`disputes`) và phiếu hỗ trợ.
-- Quản lý đơn thanh toán, đối soát webhook, hoàn tiền, mã ưu đãi (voucher) và bảng lương.
-- Quản lý ngân hàng đề luyện tập, cấu hình AI và tham số hệ thống, gửi thông báo hàng loạt (`broadcasts`), hộp thư email (`outbox`), nhắn tin nội bộ và thông báo thời gian thực (SSE + Web Push).
-
-### 6. Phân hệ RAG đối chiếu căn cứ chấm bài viết đầu vào (QA Preview)
-
-- **Kiến trúc truy xuất tất định**: Sử dụng Structured Metadata + Lexical Retrieval (`apps/api/src/modules/first-conversation/rag/retrieve.ts`) trên bản chụp tri thức đóng băng (`snapshot`) theo từng `rubric_version`, đảm bảo truy xuất lặp lại được, lọc prompt injection và ghi rõ lý do loại nguồn (`revoked`, `scope_mismatch`, `not_approved`).
-- **Quản trị nguồn & an toàn dữ liệu**: Ví dụ mẫu phải qua quy trình duyệt tách biệt 2 người (`reviewer_id ≠ author_id`), hỗ trợ thu hồi nguồn tức thời (`POST /api/v1/assessment-rag/sources/:id/revoke`) làm mất hiệu lực điểm liên quan thay vì giữ lại điểm dựa trên căn cứ đã hủy.
-- **Giao diện thẩm định cho giáo viên**: Ma trận hiệu chuẩn 4 tiêu chí (`TA`, `CC`, `LR`, `GRA`) × 2 bài viết kèm ngăn trượt chi tiết 3 lớp căn cứ (Câu trong bài, Hướng dẫn chấm, Lý do hai mô hình độc lập) và biểu mẫu nhận xét QA có khóa lạc quan (`expected_revision`), tách biệt hoàn toàn khỏi điểm chính thức của học viên.
-- **Cô lập bằng cờ tính năng**: Mặc định `ASSESSMENT_RAG_MODE=off` và `ASSESSMENT_RAG_EXAMPLES=false`; chỉ hiển thị cho giáo viên nằm trong allowlist QA khi bật `teacher_preview`, không bao giờ hiển thị ở màn hình học viên.
-- **Khung benchmark ghép cặp 3 nhánh (`M3` gốc vs `M4a` chỉ quy tắc vs `M4b` quy tắc + ví dụ)**:
-  ```bash
-  # Chạy đối chứng ngoại tuyến (deterministic fixture, 32 ca tổng hợp)
-  node --import tsx scripts/assessment-rag/run-benchmark.ts --mode offline
-
-  # Chạy đối chứng với mô hình AI thật (yêu cầu khóa QA riêng, tuyệt đối không dùng AI_API_KEY production)
-  ASSESSMENT_RAG_QA_API_BASE_URL=https://... ASSESSMENT_RAG_QA_API_KEY=... \
-    node --import tsx scripts/assessment-rag/run-benchmark.ts --mode qa-live --max-cases 16
-  ```
-
----
-
-## Cấu trúc thư mục chính
-
-```text
-.
-├── apps/
-│   ├── api/            # Backend API NestJS (@fluentduo/api) và Dockerfile
-│   └── web/            # Frontend React + Vite (@fluentduo/web)
-├── packages/
-│   └── contracts/      # Kiểu dữ liệu TypeScript sinh từ OpenAPI (@fluentduo/contracts)
-├── database/           # Script migration, bootstrap admin và dữ liệu seed demo
-├── infra/
-│   ├── backup/         # Công cụ sao lưu và kiểm tra khôi phục DB mã hóa
-│   ├── caddy/          # Cấu hình Caddy 2 reverse proxy HTTPS cục bộ
-│   └── compose/        # Docker Compose cho PostgreSQL 17.11 cục bộ
-├── scripts/            # Tiện ích cấp phát DB, seed demo, export contracts, kiểm tra repo
-└── tests/              # Unit test, integration test và load test
-```
-
----
-
-## Hướng dẫn cài đặt và chạy chương trình
-
-### Yêu cầu hệ thống & kiểm tra môi trường
-
-- **Node.js** `24.22.1` (`>=24.22.1 <25`) và **npm** `>=11 <12`.
-- **PostgreSQL** `17.11` (cài trực tiếp trên máy hoặc chạy qua Docker Desktop / Docker Engine).
-- **Caddy 2** (tùy chọn cho bước proxy HTTPS cục bộ tại `https://localhost:8443` hoặc chế độ demo tích hợp; vì cookie phiên đăng nhập của hệ thống bật cờ `Secure`, cần truy cập qua HTTPS khi đăng nhập trên trình duyệt).
-
-Kiểm tra nhanh phiên bản đã cài:
-
-```bash
-node -v
-npm -v
-docker --version
-caddy version
-```
-
-> **Lưu ý trên Windows PowerShell**: Nếu chạy `npm` gặp lỗi ExecutionPolicy (`npm.ps1 cannot be loaded because running scripts is disabled`), hãy thay `npm` bằng `npm.cmd` (ví dụ `npm.cmd ci`, `npm.cmd run dev`).
-
----
-
-### Cách 1 — Chạy nhanh bản demo tích hợp đầy đủ (khuyến nghị khi kiểm thử cục bộ)
-
-Lệnh `demo:preview` tự kiểm tra Node `24.22.1`, PostgreSQL `17.11` và Caddy 2, tự tạo database mới dạng `fluentduo_p16_*_demo`, chạy toàn bộ 100 SQL migration, tạo admin, nạp dữ liệu mẫu và khởi chạy API (cổng `3002`) cùng Caddy HTTPS tại `https://localhost:8445`:
-
-- **Windows PowerShell**:
-  ```powershell
-  $env:LOCAL_ADMIN_DATABASE_URL = "postgresql://postgres:your_password@127.0.0.1:5432/postgres"
-  npm.cmd run demo:preview
-  ```
-- **Linux / macOS (Bash)**:
-  ```bash
-  LOCAL_ADMIN_DATABASE_URL="postgresql://postgres:your_password@127.0.0.1:5432/postgres" npm run demo:preview
-  ```
-
-Khi sẵn sàng, terminal sẽ in JSON chứa `url` (`https://localhost:8445`), `run_id` và đường dẫn `access_file` (chứa email/mật khẩu mẫu cục bộ để đăng nhập thử). Dừng phiên demo bằng:
-
-```bash
-npm run demo:stop -- --run <run_id>
-```
-
----
-
-### Cách 2 — Cài đặt và chạy thủ công từng bước
-
-#### Bước 1 — Tải mã nguồn và cài đặt thư viện
-
-```bash
+```sh
 git clone https://github.com/lux0166/fluentduo.git
 cd fluentduo
+node -v
+npm -v
+caddy version
 npm ci
 ```
 
-#### Bước 2 — Khởi chạy PostgreSQL 17.11
+Trên Windows, nếu PowerShell chặn `npm.ps1`, dùng `npm.cmd` thay cho `npm`.
 
-- **Phương án A — Dùng Docker Compose (`infra/compose/local.yml`, lắng nghe tại `127.0.0.1:5432`)**:
-  - Windows PowerShell:
-    ```powershell
-    $env:DB_ADMIN_USER = "postgres"
-    $env:DB_ADMIN_PASSWORD = "your_password"
-    $env:DB_NAME = "fluentduo"
-    docker compose -f infra/compose/local.yml up -d
-    ```
-  - Linux / macOS (Bash):
-    ```bash
-    DB_ADMIN_USER=postgres DB_ADMIN_PASSWORD=your_password DB_NAME=fluentduo docker compose -f infra/compose/local.yml up -d
-    ```
-  Kiểm tra container đạt trạng thái `healthy`:
-  ```bash
-  docker compose -f infra/compose/local.yml ps
-  ```
-- **Phương án B — PostgreSQL 17.11 cài sẵn trên máy**: Đảm bảo dịch vụ PostgreSQL 17.11 đang lắng nghe tại `127.0.0.1:5432` và ghi nhớ mật khẩu tài khoản `postgres`.
+### 2. Kết nối PostgreSQL
 
-#### Bước 3 — Khởi tạo CSDL, phân quyền Role và cấu hình `.env`
+Nếu đã có PostgreSQL 17.11, chuyển sang bước 3. Nếu chưa có, có thể chạy riêng dịch vụ cơ sở dữ liệu bằng Docker Compose trên cổng `5432`. Chọn một trong hai cách sau và giữ nguyên cửa sổ terminal cho bước tiếp theo.
 
-Các SQL migration yêu cầu có sẵn 2 role nhóm `app_reader`, `app_writer` (`NOLOGIN`) và tách biệt tài khoản `migrator` (chủ sở hữu schema) với `runtime` (API sử dụng khi chạy). Chọn **1 trong 2** phương án sau:
+**PowerShell**
 
-- **Phương án 3A — Cấp phát tự động bằng CLI `db:provision-local` (khuyến nghị)**:
-  Lệnh này tự tạo `app_reader`, `app_writer`, tạo cặp role `fd_*_migrator` / `fd_*_runtime`, tạo database mới khớp mẫu `fluentduo_*_dev` (hoặc `*_demo`, `*_test`) và sinh sẵn file `.env.demo.local` kèm `CSRF_SECRET` và mật khẩu ngẫu nhiên:
-  - Windows PowerShell:
-    ```powershell
-    $env:ALLOW_LOCAL_PROVISION = "true"
-    $env:LOCAL_ADMIN_DATABASE_URL = "postgresql://postgres:your_password@127.0.0.1:5432/postgres"
-    $env:LOCAL_DATABASE_NAME = "fluentduo_local_dev"
-    $env:LOCAL_ENV_FILE = ".env.demo.local"
-    npm.cmd run db:provision-local
-    Copy-Item .env.demo.local .env
-    ```
-  - Linux / macOS (Bash):
-    ```bash
-    ALLOW_LOCAL_PROVISION=true \
-    LOCAL_ADMIN_DATABASE_URL="postgresql://postgres:your_password@127.0.0.1:5432/postgres" \
-    LOCAL_DATABASE_NAME=fluentduo_local_dev \
-    LOCAL_ENV_FILE=.env.demo.local \
-    npm run db:provision-local
-    cp .env.demo.local .env
-    ```
+```powershell
+$env:DB_ADMIN_USER = "postgres"
+$env:DB_ADMIN_PASSWORD = node -p "require('node:crypto').randomBytes(24).toString('hex')"
+docker compose -f infra/compose/local.yml up -d --wait db
+$env:LOCAL_ADMIN_DATABASE_URL = "postgresql://postgres:$($env:DB_ADMIN_PASSWORD)@127.0.0.1:5432/postgres"
+```
 
-- **Phương án 3B — Tự tạo bằng SQL và sao chép `.env.example`**:
-  1. Kết nối vào PostgreSQL với quyền `postgres` và chạy khối SQL sau:
-     ```sql
-     CREATE ROLE app_reader NOLOGIN;
-     CREATE ROLE app_writer NOLOGIN;
-     CREATE ROLE app_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'migrator_password';
-     CREATE ROLE app_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'runtime_password';
-     GRANT app_reader, app_writer TO app_runtime;
-     CREATE DATABASE fluentduo OWNER app_migrator;
-     REVOKE ALL ON DATABASE fluentduo FROM PUBLIC;
-     GRANT CONNECT ON DATABASE fluentduo TO app_runtime;
-     ```
-  2. Sao chép `.env.example` thành `.env` (`Copy-Item .env.example .env` trên PowerShell hoặc `cp .env.example .env` trên Bash).
-  3. Sinh `CSRF_SECRET` ngẫu nhiên bằng Node:
-     ```bash
-     node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
-     ```
-  4. Cập nhật các biến cốt lõi trong `.env`:
+**Bash**
 
-| Biến môi trường         | Ý nghĩa & giá trị gợi ý                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------- |
-| `NODE_ENV`              | Đặt `development` khi chạy phát triển cục bộ                                           |
-| `PORT` / `APP_HOST`     | Cổng và host API lắng nghe (mặc định `3000` và `127.0.0.1`)                            |
-| `APP_ORIGIN`            | Origin truy cập từ trình duyệt (ví dụ `https://localhost:8443` khi qua Caddy)          |
-| `DATABASE_URL`          | Chuỗi kết nối role runtime (`postgresql://app_runtime:...@127.0.0.1:5432/fluentduo`)   |
-| `MIGRATOR_DATABASE_URL` | Chuỗi kết nối role migrator (`postgresql://app_migrator:...@127.0.0.1:5432/fluentduo`) |
-| `CSRF_SECRET`           | Chuỗi ngẫu nhiên tối thiểu 32 ký tự vừa tạo ở trên                                     |
-| `TRUST_PROXY_HOPS`      | Đặt `1` khi đứng sau Caddy/Nginx reverse proxy, `0` nếu gọi trực tiếp                  |
+```bash
+export DB_ADMIN_USER=postgres
+export DB_ADMIN_PASSWORD="$(node -p "require('node:crypto').randomBytes(24).toString('hex')")"
+docker compose -f infra/compose/local.yml up -d --wait db
+export LOCAL_ADMIN_DATABASE_URL="postgresql://postgres:${DB_ADMIN_PASSWORD}@127.0.0.1:5432/postgres"
+```
 
-> **Lưu ý**: Ở `NODE_ENV=development`, các tích hợp ngoài mặc định chạy ngoại tuyến (`BILLING_WEBHOOK_PROVIDER=vietqr_sandbox`, `AI_EXECUTION_MODE=fixture`, `CLASSROOM_EXECUTION_MODE=fixture`, `R2_STORAGE_MODE=disabled`), không cần API key bên thứ ba để khởi chạy.
+Các lệnh trên tạo mật khẩu cho lần khởi tạo đầu tiên. Lưu mật khẩu cục bộ để dùng lại với cùng volume. Nếu volume đã có dữ liệu, dùng mật khẩu đã đặt trước đó.
 
-#### Bước 4 — Chạy SQL Migration, tạo tài khoản Admin và (tùy chọn) Seed dữ liệu mẫu
+### 3. Khởi động
 
-1. **Áp dụng toàn bộ 100 SQL migration**:
+Nếu đã đặt `LOCAL_ADMIN_DATABASE_URL` ở bước 2, chạy ngay `npm run demo:preview`. Với PostgreSQL cài sẵn, đặt biến trong terminal trước khi chạy. Thay `USER`, `PASSWORD` và cổng bằng thông tin cục bộ, mã hóa các ký tự đặc biệt trong mật khẩu theo chuẩn URL.
 
-   ```bash
-   npm run db:migrate
-   ```
+```powershell
+# PowerShell
+$env:LOCAL_ADMIN_DATABASE_URL = "postgresql://USER:PASSWORD@127.0.0.1:5432/postgres"
+npm run demo:preview
+```
 
-   Thành công sẽ in JSON dạng `{"applied":[...]}`.
+```bash
+# Bash
+export LOCAL_ADMIN_DATABASE_URL="postgresql://USER:PASSWORD@127.0.0.1:5432/postgres"
+npm run demo:preview
+```
 
-2. **Tạo tài khoản quản trị viên đầu tiên**:
-   Trong `.env`, đặt `ALLOW_ADMIN_BOOTSTRAP=true` cùng `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME` và `BOOTSTRAP_ADMIN_PASSWORD` (tối thiểu 12 ký tự), sau đó chạy:
+[Trình khởi chạy](scripts/local-demo/runtime.ts) tạo database riêng, chạy migration, tạo tài khoản quản trị, nạp [dữ liệu mẫu](database/seeds/personalized-demo.ts), biên dịch API và web rồi khởi động HTTPS. Không cần tạo `.env` hay chạy seed thủ công cho cách này.
 
-   ```bash
-   npm run db:bootstrap-admin
-   ```
+### 4. Đăng nhập và kiểm tra
 
-3. **_(Tùy chọn)_ Nạp dữ liệu mẫu (`db:seed-demo`)**:
-   Chỉ áp dụng cho database tên dạng `fluentduo_*_demo` vừa chạy migration xong và mới có duy nhất 1 tài khoản admin (với `NODE_ENV=development`, `ALLOW_DEMO_SEED=true`, `BOOTSTRAP_ADMIN_EMAIL` kết thúc bằng `@example.invalid`, `DEMO_PASSWORD` >= 20 ký tự):
-   ```bash
-   npm run db:seed-demo
-   ```
+Khi terminal in `preview_ready`, giữ cửa sổ đó mở và truy cập **https://localhost:8445**. Trường `ca_file` chỉ đến chứng chỉ CA của phiên này nếu trình duyệt chưa tin cậy HTTPS cục bộ. Có thể kiểm tra API qua `https://localhost:8445/health/ready`.
 
-#### Bước 5 — Build và khởi chạy ứng dụng
+Mở tệp được ghi ở `access_file` trong kết quả khởi động. Tệp này nằm tại `.data/local-demo/<run_id>/access.txt` và chứa mật khẩu được tạo riêng cho phiên demo.
 
-- **Chạy đầy đủ Web + API qua HTTPS cục bộ (`https://localhost:8443`)**:
-  1. Build Backend API và Frontend Web:
-     ```bash
-     npm run build
-     npm run build:web
-     ```
-  2. **Terminal 1** — Khởi chạy Backend API (`http://127.0.0.1:3000`):
-     ```bash
-     npm run dev
-     ```
-     _(Hoặc chạy bản đã biên dịch bằng `npm start`.)_
-  3. Kiểm tra API đã sẵn sàng kết nối DB:
-     ```bash
-     curl http://127.0.0.1:3000/health/live
-     curl http://127.0.0.1:3000/health/ready
-     ```
-     Cả hai endpoint phải trả HTTP `200` (`/health/ready` trả JSON chứa `"status":"ok"`).
-  4. **Terminal 2** — Khởi chạy Caddy 2 reverse proxy phục vụ `apps/web/dist` và chuyển tiếp `/api/*`, `/health/*`:
-     ```bash
-     caddy run --config infra/caddy/Caddyfile.local
-     ```
-  5. Mở trình duyệt truy cập **`https://localhost:8443`** (chấp nhận chứng chỉ tự ký nội bộ của Caddy ở lần đầu mở).
+| Vai trò           | Email cục bộ            | Gợi ý kiểm tra                                                                        |
+| ----------------- | ----------------------- | ------------------------------------------------------------------------------------- |
+| Học viên          | `minh@example.invalid`  | Mở khóa học và tìm bài **Email đề xuất đổi lịch họp**.                                |
+| Giáo viên         | `lan@example.invalid`   | Mở hồ sơ Lê Minh, đối chiếu mục tiêu và bài tập đã giao.                              |
+| Giáo viên thứ hai | `nam@example.invalid`   | So sánh danh sách học viên phụ trách giữa hai giáo viên.                              |
+| Quản trị viên     | `admin@example.invalid` | Dùng mật khẩu ban đầu, đổi mật khẩu khi được yêu cầu rồi kiểm tra thông tin ghi danh. |
 
-- **Chạy riêng Frontend Vite dev server (hot-reload giao diện khi phát triển)**:
+Các tài khoản trên chỉ dùng tại máy cục bộ. Khi xem bản triển khai tại [www.fluentduo.tech](https://www.fluentduo.tech/dang-nhap), dùng tài khoản được nhóm cấp riêng. Không đưa mật khẩu, khóa dịch vụ, tệp `.env` hoặc `access.txt` lên GitHub.
 
-  ```bash
-  npm run dev -w @fluentduo/web
-  ```
+### 5. Dừng và mở lại
 
-- **Đóng gói Backend API bằng Docker**:
-  ```bash
-  docker build -f apps/api/Dockerfile -t fluentduo-api .
-  ```
+Mở terminal thứ hai trong thư mục dự án. Thay `<run_id>` bằng giá trị bắt đầu bằng `preview-` được in lúc khởi động.
 
-#### Bước 6 — Kiểm tra chất lượng mã nguồn & kiểm thử
+```sh
+npm run demo:stop -- --run "<run_id>"
+npm run demo:preview -- --run "<run_id>"
+```
 
-| Lệnh                       | Mục đích                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| `npm run lint`             | Kiểm tra ESLint (`--max-warnings 0`) trên toàn bộ API, Web, DB, scripts, tests |
-| `npm run format:check`     | Kiểm tra định dạng mã nguồn theo cấu hình Prettier                             |
-| `npm run typecheck`        | Kiểm tra kiểu TypeScript cho toàn workspace và `@fluentduo/web`                |
-| `npm run repo:check`       | Kiểm tra chính sách tệp theo dõi trong Git (không lọt file nhạy cảm)           |
-| `npm run secrets:check`    | Quét bí mật trong lịch sử Git bằng Gitleaks                                    |
-| `npm run contracts:check`  | Kiểm tra đồng bộ OpenAPI contracts giữa Backend và `@fluentduo/contracts`      |
-| `npm test`                 | Chạy unit test Backend (`tests/unit/*.test.ts`)                                |
-| `npm run test:web:unit`    | Chạy unit test Frontend (`apps/web/tests/*.unit.ts`)                           |
-| `npm run test:integration` | Chạy integration test với PostgreSQL test (`TEST_DATABASE_URL`)                |
-| `npm run test:web:e2e`     | Chạy kiểm thử E2E bằng Playwright                                              |
+Lệnh thứ hai dùng lại dữ liệu đã tạo nếu mã nguồn và bản build vẫn khớp. Sau khi đổi phiên bản mã nguồn, chạy `npm run demo:preview` không kèm `--run` để tạo phiên mới.
 
----
+## Cách khởi tạo cơ sở dữ liệu
 
-### Xử lý sự cố thường gặp
+[Trình cấp phát](database/provision-local.ts) tách tài khoản chạy migration (`MIGRATOR_DATABASE_URL`) khỏi tài khoản API (`DATABASE_URL`). [Trình migration](database/migration-runner.ts) chạy các tệp SQL theo thứ tự tên và lưu tên tệp, checksum, thời điểm áp dụng vào `schema_migrations`. Muốn thay đổi lược đồ đã áp dụng, thêm migration mới.
 
-- **PowerShell báo lỗi không chạy được `npm.ps1`**: Hệ thống Windows đang chặn script `.ps1`; chạy bằng `npm.cmd` thay cho `npm`.
-- **`npm run db:migrate` báo lỗi thiếu role `app_reader` hoặc `app_writer`**: Sử dụng `npm run db:provision-local` ở Bước 3A hoặc chạy đầy đủ khối SQL tạo 2 role `NOLOGIN` ở Bước 3B trước khi migrate.
-- **`GET /health/ready` trả về HTTP `503`**: Kiểm tra PostgreSQL đã chạy đúng cổng, `DATABASE_URL` đúng mật khẩu/tên DB và đã chạy xong `npm run db:migrate`.
-- **Đăng nhập trên trình duyệt không giữ phiên (401/CSRF) khi mở `http://`**: Cookie phiên (`session`, `prelogin_csrf`) được thiết lập thuộc tính `Secure`, vì vậy cần truy cập qua HTTPS (`https://localhost:8443` với Caddy 2 hoặc `npm run demo:preview`).
-- **Xung đột cổng `3000`, `5432` hoặc `8443`**: Kiểm tra tiến trình đang chiếm cổng hoặc điều chỉnh `PORT` trong `.env`.
+- [Tài khoản và phân quyền](database/migrations/0001_identity_operations.sql) · [Đào tạo](database/migrations/0002_academics.sql) · [Đặt lịch](database/migrations/0003_scheduling_notifications.sql) · [Thanh toán](database/migrations/0004_billing.sql)
+- [Minh chứng đầu vào](database/migrations/0094_placement_evidence.sql) · [Xác minh kết quả học](database/migrations/0098_verified_learning.sql) · [Nguồn học liệu và lượt chấm RAG](database/migrations/0100_assessment_rag.sql)
+
+Sau khi demo khởi động, có thể mở đúng database được ghi trong tệp `.env.local-demo-<run_id>.local` bằng tài khoản migration và kiểm tra lịch sử bằng truy vấn chỉ đọc sau.
+
+```sql
+SELECT name, applied_at
+FROM schema_migrations
+ORDER BY name DESC
+LIMIT 5;
+```
+
+Nếu cần chạy migration riêng cho môi trường phát triển, đặt `MIGRATOR_DATABASE_URL` trong `.env` theo [cấu hình mẫu](.env.example), rồi chạy `npm run db:migrate` từ thư mục gốc. Database phải được [cấp phát các role cần thiết](database/provision-local.ts) trước đó. Không chạy riêng tệp SQL cuối trên database trống vì các bảng phụ thuộc vào migration trước.
+
+## Kiểm thử
+
+Chạy từ thư mục gốc sau `npm ci`.
+
+```sh
+npm run typecheck
+npm test
+npm run test:web:unit
+```
+
+Để kiểm tra riêng RAG với [dữ liệu giả lập](tests/fixtures/assessment-rag/fixtures.ts), chạy hai lệnh sau. Lệnh thứ hai lưu báo cáo trong `.data/assessment-rag/reports/`. Kết quả ngoại tuyến dùng để kiểm tra quy tắc truy xuất và trích dẫn, không đo độ chính xác chấm bài của mô hình đang vận hành.
+
+```sh
+node --import tsx --test tests/unit/assessment-rag-*.test.ts
+node --import tsx scripts/assessment-rag/run-benchmark.ts --mode offline --max-cases 4
+```
+
+Để chạy `npm run test:integration`, chuẩn bị PostgreSQL kiểm thử riêng và cấu hình `TEST_ADMIN_DATABASE_URL` theo [quy trình CI](.github/workflows/backend.yml). Không trỏ bộ kiểm thử vào cơ sở dữ liệu đang phục vụ người học.
