@@ -12,6 +12,25 @@ FluentDuo giúp học viên tìm giáo viên, đặt buổi học và luyện t�
 | Trần Nguyễn Quốc Vinh | 2380602569 |
 | Đặng Thái Phong       | 2380611676 |
 
+## Tài khoản giáo viên kiểm thử (`www.fluentduo.tech`)
+
+Đăng nhập trực tiếp tại [https://www.fluentduo.tech/dang-nhap](https://www.fluentduo.tech/dang-nhap). Tất cả 12 tài khoản giáo viên dưới đây đã mở lịch rảnh `08:00–22:00` (giờ Việt Nam) và áp dụng ràng buộc chống trùng lịch ở tầng cơ sở dữ liệu (`guard_lesson_schedule`):
+
+| Giáo viên             | Email đăng nhập                    | Mật khẩu           | Chuyên môn chính                             |
+| --------------------- | ---------------------------------- | ------------------ | -------------------------------------------- |
+| Thầy Nguyễn Minh Khôi | `teacher.test@fluentduo.tech`      | `TeacherTest@2026` | Tiếng Anh Giao Tiếp & Phát Âm 1–1            |
+| Cô Lê Phương Linh     | `gv.linh.ielts@fluentduo.tech`     | `FluentDemo@2026`  | IELTS 8.5 chuyên Speaking & Writing 1–1      |
+| Thầy Phạm Quang Huy   | `gv.huy.business@fluentduo.tech`   | `FluentDemo@2026`  | Tiếng Anh Công Sở & Thuyết Trình 1–1         |
+| Cô Nguyễn Thu Thảo    | `gv.thao.pronun@fluentduo.tech`    | `FluentDemo@2026`  | Phát âm & Shadowing 1–1                      |
+| Thầy Đặng Hoàng Nam   | `gv.nam.toeic@fluentduo.tech`      | `FluentDemo@2026`  | TOEIC 990 & Tiếng Anh Chuyên Ngành IT        |
+| Cô Võ Khánh Vy        | `gv.vy.foundation@fluentduo.tech`  | `FluentDemo@2026`  | Nền tảng Giao tiếp A1–B1 cho người mới       |
+| Thầy Bùi Tiến Dũng    | `gv.dung.interview@fluentduo.tech` | `FluentDemo@2026`  | Phỏng vấn Tiếng Anh & Giao tiếp Doanh nghiệp |
+| Cô Hoàng Lan Anh      | `gv.anh.speaking@fluentduo.tech`   | `FluentDemo@2026`  | IELTS Speaking 7.0+ & Tư duy Diễn đạt        |
+| Thầy Trần Anh Tuấn    | `gv.tuan.comm@fluentduo.tech`      | `FluentDemo@2026`  | Giao tiếp Hằng ngày & Du lịch Quốc tế        |
+| Cô Đỗ Bảo Ngọc        | `gv.ngoc.writing@fluentduo.tech`   | `FluentDemo@2026`  | IELTS Writing & Email Công việc 1–1          |
+| Thầy Lý Gia Khang     | `gv.khang.exec@fluentduo.tech`     | `FluentDemo@2026`  | Tiếng Anh Điều hành & Họp Quốc tế            |
+| Lê Hoàng Nam          | `giaovien1@fluentduo.tech`         | `FluentDemo@2026`  | Tiếng Anh Giao Tiếp & IELTS Speaking 1–1     |
+
 ## Mã nguồn và cơ sở dữ liệu
 
 | Thành phần        | Đường dẫn                                                                                                                   | Nội dung                                                                                                |
@@ -129,7 +148,7 @@ Mở tệp được ghi ở `access_file` trong kết quả khởi động. Tệ
 | Giáo viên thứ hai | `nam@example.invalid`   | So sánh danh sách học viên phụ trách giữa hai giáo viên.                              |
 | Quản trị viên     | `admin@example.invalid` | Dùng mật khẩu ban đầu, đổi mật khẩu khi được yêu cầu rồi kiểm tra thông tin ghi danh. |
 
-Các tài khoản trên chỉ dùng tại máy cục bộ. Khi xem bản triển khai tại [www.fluentduo.tech](https://www.fluentduo.tech/dang-nhap), dùng tài khoản được nhóm cấp riêng. Không đưa mật khẩu, khóa dịch vụ, tệp `.env` hoặc `access.txt` lên GitHub.
+Các tài khoản trên chỉ dùng tại máy cục bộ. Khi xem bản triển khai tại [www.fluentduo.tech](https://www.fluentduo.tech/dang-nhap), có thể dùng danh sách tài khoản giáo viên kiểm thử ở đầu trang hoặc tài khoản quản trị được nhóm cấp riêng. Không đưa mật khẩu quản trị, khóa dịch vụ, tệp `.env` hoặc `access.txt` lên GitHub.
 
 ### 5. Dừng và mở lại
 
