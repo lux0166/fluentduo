@@ -31,6 +31,8 @@ FluentDuo giúp học viên tìm giáo viên, đặt buổi học và luyện t�
 | Thầy Lý Gia Khang     | `gv.khang.exec@fluentduo.tech`     | `FluentDemo@2026`  | Tiếng Anh Điều hành & Họp Quốc tế            |
 | Lê Hoàng Nam          | `giaovien1@fluentduo.tech`         | `FluentDemo@2026`  | Tiếng Anh Giao Tiếp & IELTS Speaking 1–1     |
 
+- **Tài khoản quản trị viên (`admin`)**: `huy27042003@gmail.com` _(mật khẩu cấp riêng cho hội đồng, không công khai trên GitHub)_.
+
 ## Mã nguồn và cơ sở dữ liệu
 
 | Thành phần        | Đường dẫn                                                                                                                   | Nội dung                                                                                                |
